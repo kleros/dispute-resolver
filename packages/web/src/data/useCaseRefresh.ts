@@ -13,6 +13,12 @@ const REFRESHED: Readonly<Record<RefreshScope, readonly RefreshedRead[]>> = {
 };
 
 /**
+ * What the refresh after an appeal write waits for. No appeal write changes the evidence, and its documents can take
+ * minutes to answer, so the write's outcome and the card's Fund button do not wait for them.
+ */
+export const APPEAL_WRITE_WAITS: readonly RefreshedRead[] = REFRESHED.appeal.filter((read) => read !== "evidence");
+
+/**
  * For the write flow's `onMined`: call it only once the receipt is mined, never on submission. Reads the whole scope
  * again and resolves when the reads in `waitFor` have been read again, every read of the scope when it is omitted.
  */
