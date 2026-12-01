@@ -8,6 +8,6 @@ export { useCourts, useOngoing, useOngoingTitle } from "./ongoingHooks";
 export { useArbitrationCost, useCannotReceivePayout, useIsContractAccount } from "./accountHooks";
 export { useChainClockOffset } from "./chainTime";
 export { useCase } from "./useCase";
-export { useCaseRefresh } from "./useCaseRefresh";
+export { APPEAL_WRITE_WAITS, useCaseRefresh } from "./useCaseRefresh";
 export { evidencePlaceKey, useEvidencePage, type EvidencePageState } from "./evidencePage";
 export { useEvidenceEntryRetry, type EvidenceEntryRetry } from "./evidenceEntry";

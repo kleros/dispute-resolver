@@ -168,6 +168,22 @@ describe("AppealSection refresh after a mined write", () => {
     expect(within(toastRegion()).getByText("Sent 2 ETH to fund “Yes”.")).toBeInTheDocument();
   });
 
+  it("a mined funding is confirmed and its card can fund again while the evidence its refresh reads again is still loading", async () => {
+    const user = userEvent.setup();
+    programReads(3);
+    await renderCase();
+    const fund = await waitFor(() => within(winnerCard()).getByRole("button", { name: /^Fund/ }));
+    const evidence = deferred<Outcome<EvidenceList>>();
+    vi.mocked(core.loadEvidence).mockReturnValue(evidence.promise);
+
+    await user.click(fund);
+
+    expect(await within(toastRegion()).findByText("Sent 2 ETH to fund “Yes”.")).toBeInTheDocument();
+    expect(core.loadEvidence).toHaveBeenCalledTimes(2);
+    expect(within(winnerCard()).getByRole("button", { name: /^Fund/ })).toBeEnabled();
+    evidence.resolve({ ok: true, value: EVIDENCE });
+  });
+
   it("once a funding is mined, an edited contribution follows the refreshed remaining amount again", async () => {
     const user = userEvent.setup();
     programReads(3);
