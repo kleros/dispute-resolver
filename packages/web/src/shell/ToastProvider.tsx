@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { createPortal } from "react-dom";
 import { ExternalLink } from "../safe-content";
 import { PHONE_MEDIA_QUERY, readMotionMs, useMediaQuery } from "../ui";
+import { ToastsListedProvider } from "../wallet";
 import type { ToastInput, Toaster } from "./types";
 
 const DEFAULT_AUTO_HIDE_MS = 5000;
@@ -233,14 +234,25 @@ function latestChanged(toasts: readonly ActiveToast[]): ReadonlySet<number> {
  */
 export function ToastProvider({ children }: { readonly children?: ReactNode }) {
   const [toasts, setToasts] = useState<readonly ActiveToast[]>([]);
+  // The list as every call left it, for a read at any instant: the state holds it only from the next render.
+  const listed = useRef<readonly ActiveToast[]>([]);
   const nextId = useRef(0);
   const nextVersion = useRef(0);
   const nextClose = useRef(1);
   const phone = useMediaQuery(PHONE_MEDIA_QUERY);
 
-  const remove = useCallback((id: number, version: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id || toast.version !== version));
+  const change = useCallback((next: (current: readonly ActiveToast[]) => readonly ActiveToast[]) => {
+    listed.current = next(listed.current);
+    setToasts(listed.current);
   }, []);
+  const anyListed = useCallback(() => listed.current.length > 0, []);
+
+  const remove = useCallback(
+    (id: number, version: number) => {
+      change((current) => current.filter((toast) => toast.id !== id || toast.version !== version));
+    },
+    [change],
+  );
 
   const toaster = useMemo<Toaster>(() => {
     const takeVersion = () => {
@@ -253,26 +265,26 @@ export function ToastProvider({ children }: { readonly children?: ReactNode }) {
         const id = nextId.current;
         nextId.current += 1;
         const entry: ActiveToast = { ...toast, id, version: takeVersion(), closeRequest: 0 };
-        setToasts((current) => [...current, entry]);
+        change((current) => [...current, entry]);
         return id;
       },
       update(id, toast) {
         const entry: ActiveToast = { ...toast, id, version: takeVersion(), closeRequest: 0 };
-        setToasts((current) => (current.some((shown) => shown.id === id) ? current.map((shown) => (shown.id === id ? entry : shown)) : [...current, entry]));
+        change((current) => (current.some((shown) => shown.id === id) ? current.map((shown) => (shown.id === id ? entry : shown)) : [...current, entry]));
       },
       dismiss(id) {
         const closeRequest = nextClose.current;
         nextClose.current += 1;
-        setToasts((current) => (current.some((shown) => shown.id === id) ? current.map((shown) => (shown.id === id ? { ...shown, closeRequest } : shown)) : current));
+        change((current) => (current.some((shown) => shown.id === id) ? current.map((shown) => (shown.id === id ? { ...shown, closeRequest } : shown)) : current));
       },
     };
-  }, []);
+  }, [change]);
 
   const visible = useMemo(() => latestChanged(toasts), [toasts]);
 
   return (
     <ToastContext.Provider value={toaster}>
-      {children}
+      <ToastsListedProvider value={anyListed}>{children}</ToastsListedProvider>
       {createPortal(
         <section
           aria-label="Notifications"

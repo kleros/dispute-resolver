@@ -56,6 +56,7 @@ interface TestWalletOptions {
 interface FakeWalletModal extends WalletModal {
   readonly openConnect: Mock<WalletModal["openConnect"]>;
   readonly hasEmbeddedWallet: Mock<WalletModal["hasEmbeddedWallet"]>;
+  readonly isOpen: Mock<WalletModal["isOpen"]>;
 }
 
 export interface TestWallet {
@@ -76,6 +77,7 @@ function fakeModal(embeddedWallet: boolean): FakeWalletModal {
   return {
     openConnect: vi.fn<WalletModal["openConnect"]>(() => (embeddedWallet ? Promise.reject(new Error("The fake modal holds an embedded wallet.")) : Promise.resolve())),
     hasEmbeddedWallet: vi.fn<WalletModal["hasEmbeddedWallet"]>(() => Promise.resolve(embeddedWallet)),
+    isOpen: vi.fn<WalletModal["isOpen"]>(() => false),
   };
 }
 

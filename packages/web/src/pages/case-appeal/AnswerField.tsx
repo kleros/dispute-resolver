@@ -2,6 +2,7 @@ import type { AnswerInput, VariableQuestionType } from "@dispute-resolver/core";
 import { today, type DateValue } from "@internationalized/date";
 import { Datepicker, TextField } from "@kleros/ui-components-library";
 import { useId, useState } from "react";
+import { useHoldWhile } from "../../wallet";
 import { pickedTimestamp } from "./answer";
 import { DATE_FROM_1970, FREE_INPUT_PLACEHOLDER } from "./copy";
 
@@ -22,14 +23,21 @@ interface AnswerFieldProps {
   /** The typed answer, or `null` while there is none (a cleared date). */
   readonly onChange: (answer: AnswerInput | null) => void;
   readonly error: string | undefined;
+  /** The card still takes funding: an answer entered meanwhile holds the page. */
+  readonly fundingOpen: boolean;
 }
 
-export function AnswerField({ type, onChange, error }: AnswerFieldProps) {
-  return type === "datetime" ? <DateAnswerField onChange={onChange} error={error} /> : <TextAnswerField type={type} onChange={onChange} error={error} />;
+export function AnswerField({ type, onChange, error, fundingOpen }: AnswerFieldProps) {
+  return type === "datetime" ? (
+    <DateAnswerField onChange={onChange} error={error} fundingOpen={fundingOpen} />
+  ) : (
+    <TextAnswerField type={type} onChange={onChange} error={error} fundingOpen={fundingOpen} />
+  );
 }
 
-function TextAnswerField({ type, onChange, error }: { readonly type: TextAnswerType } & Omit<AnswerFieldProps, "type">) {
+function TextAnswerField({ type, onChange, error, fundingOpen }: { readonly type: TextAnswerType } & Omit<AnswerFieldProps, "type">) {
   const [text, setText] = useState("");
+  useHoldWhile(fundingOpen && text !== "");
   return (
     <TextField
       className="w-full"
@@ -61,11 +69,14 @@ function fundableDate(value: DateValue | null): AnswerInput | null {
  * library's own default is the current time in the browser's zone, so it stays empty. A date before 1970 counts as no
  * answer and is explained only once focus has left the field and its calendar.
  */
-function DateAnswerField({ onChange, error }: Omit<AnswerFieldProps, "type">) {
+function DateAnswerField({ onChange, error, fundingOpen }: Omit<AnswerFieldProps, "type">) {
   const [value, setValue] = useState<DateValue | null>(null);
   const [placeholder] = useState(() => today("UTC"));
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
+  // The hold covers a complete date only, because the library's Datepicker reports no partly typed date.
+  useHoldWhile(fundingOpen && value !== null);
+  useHoldWhile(open);
   const message = !focused && !open && value !== null && fundableDate(value) === null ? DATE_FROM_1970 : error;
   const messageId = useId();
   return (

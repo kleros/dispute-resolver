@@ -5,6 +5,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { useAtlasUpload } from "../../atlas";
 import { foundLookup, queryKeys, useCaseRefresh, useEvidenceEntryRetry, useEvidencePage, type CaseDispute, type CaseSectionProps, type CaseWriteContext } from "../../data";
 import { SectionSkeleton, SectionUnavailable, type RetryHandler } from "../../ui";
+import { useHoldWhile } from "../../wallet";
 import { EvidenceOrderSelect, ORDER_LABELS } from "./EvidenceOrderSelect";
 import { EvidenceTimeline, type Announcement } from "./EvidenceTimeline";
 import { SubmissionFeedbackNotice } from "./SubmissionFeedbackNotice";
@@ -56,6 +57,10 @@ function SubmitEvidence({ context, chainId, disputeId, layout }: SubmitEvidenceP
   const [isOpen, setOpen] = useState(false);
   const [draft, setDraft] = useState<EvidenceDraft>(EMPTY_DRAFT);
   const { clear } = submission;
+  useHoldWhile(isOpen);
+  useHoldWhile(draft.title !== "" || draft.description !== "" || draft.attachment !== null);
+  // From the submission on, not only while its notice shows: the submission's own hold ends before the render that shows it.
+  useHoldWhile(submission.inFlight || submission.notice !== null);
 
   const open = () => {
     clear();

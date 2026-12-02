@@ -1,5 +1,6 @@
 import {
   NONE_OF_THE_OPTIONS_TEXT,
+  cardFundingState,
   combinationCode,
   combinationTitle,
   enteredAnswerFunding,
@@ -9,6 +10,8 @@ import {
 } from "@dispute-resolver/core";
 import { Card, Checkbox } from "@kleros/ui-components-library";
 import { useId, useState } from "react";
+import { useNowSeconds } from "../../ui";
+import { useHoldWhile } from "../../wallet";
 import { COMBINATION_NOT_ACCEPTED } from "./copy";
 import { EnteredAnswerFooter, MatchedCardNote } from "./FreeInputCard";
 import { CARD_HEAD_CLASS, CARD_TITLE_CLASS, WIDE_CARD_CLASS, WIDE_CARD_FUNDING_CLASS, WIDE_CARD_ITEM_CLASS } from "./styles";
@@ -35,6 +38,8 @@ export function ComposerCard({ composer, round, actions, chain, isFundDisabled }
   const tooHigh = ticked > composer.highestCode;
   const code = tooHigh ? null : ticked;
   const funding = enteredAnswerFunding(round, composer, code);
+  const fundingOpen = cardFundingState(funding, useNowSeconds()) === "open";
+  useHoldWhile(fundingOpen && selected.size > 0);
   const answer = combinationTitle(ticked - 1n, composer.titles);
   const options = composer.titles.map((title, position) => ({ title, position, id: `option-${String(position)}` }));
 

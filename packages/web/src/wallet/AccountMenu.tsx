@@ -5,6 +5,7 @@ import { getAddress } from "viem";
 import { useDisconnect } from "wagmi";
 import { AddressText, BAR_PILL, ChevronIcon, DROPDOWN_CLOSING_CLASS, DROPDOWN_OPEN_CLASS, Identicon, shortenAddress, useOutsidePress, usePresence } from "../ui";
 import { chainName } from "./chains";
+import { useWritesInFlight } from "./writesInFlight";
 
 interface AccountMenuProps {
   readonly address: Address;
@@ -33,7 +34,8 @@ const PANEL_CLASS =
   "absolute right-0 left-auto z-50 mt-2 flex w-72 max-w-[calc(100vw-2rem)] origin-top-right flex-col gap-4 rounded-base border border-klerosUIComponentsStroke bg-klerosUIComponentsWhiteBackground p-4 text-klerosUIComponentsPrimaryText shadow-default [--dr-focus:var(--klerosUIComponentsPrimaryBlue)] print:hidden";
 
 function AccountPanel({ id, rootRef, panelRef, closing, onClose, address, walletChainId, chain }: AccountPanelProps) {
-  const { disconnect } = useDisconnect();
+  const { disconnectAsync } = useDisconnect();
+  const holds = useWritesInFlight();
 
   const closeKeepingFocus = useCallback(() => {
     onClose(false);
@@ -66,7 +68,9 @@ function AccountPanel({ id, rootRef, panelRef, closing, onClose, address, wallet
         className="self-center"
         onPress={() => {
           onClose(false);
-          disconnect();
+          // Held on the promise: mutation callbacks stop once this panel unmounts, which this press does. As before, a
+          // failed disconnect shows nothing.
+          holds.holdUntilSettled(disconnectAsync()).catch(() => undefined);
         }}
       />
     </dialog>

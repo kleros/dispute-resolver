@@ -114,7 +114,8 @@ export function useCase(chainId: number, disputeId: bigint | null, account?: Add
 
   if (disputeId === null) return { status: "no-id", chainId };
 
-  const base = { status: "dispute", chainId, disputeId, lookup, courts } as const;
+  const detailsRecord = details.status === "ready" ? details.value.dispute : null;
+  const base = { status: "dispute", chainId, disputeId, lookup, courts, detailsRecord } as const;
   if (lookup.status !== "ready") return { ...base, ...everySection(lookup) };
   if (lookup.value.status !== "found") {
     const error = lookupError(lookup.value, disputeId);

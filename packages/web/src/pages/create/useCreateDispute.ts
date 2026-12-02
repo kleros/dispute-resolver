@@ -148,8 +148,8 @@ function uploadFailure(error: unknown): UploadResult {
  * The wallet and its chain are checked before anything is signed, the Atlas sign-in included; the summary already shows
  * that guard with its switch, so a refused press adds nothing. The uploaded meta-evidence is reused on every retry from
  * this summary, whatever the last outcome. The write names the created dispute in its own toast, read from the receipt.
- * The write is held per page chain above the routes until it settles; `held` is the page's `useHeldCreate` state, shown
- * until this summary starts a create of its own.
+ * The write is held per page chain above the routes until it settles, and the page is held for the whole run; `held` is
+ * the page's `useHeldCreate` state, shown until this summary starts a create of its own.
  */
 export function useCreateDispute(input: CreateDisputeInput, held: CreateActionState | null): CreateDisputeAction {
   const { chainId, chain } = usePageChain();
@@ -218,7 +218,7 @@ export function useCreateDispute(input: CreateDisputeInput, held: CreateActionSt
     if (running.current || writesInFlight.has(inFlightKey(chainId)) || uploader.availability === "unconfigured") return;
     running.current = true;
     try {
-      await run();
+      await writesInFlight.holdUntilSettled(run());
     } finally {
       running.current = false;
     }

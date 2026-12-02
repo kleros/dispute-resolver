@@ -3,6 +3,7 @@ import type {
   AppealDecisionEvent,
   AppealPanel,
   ArbitratedBinding,
+  ArbitratorDispute,
   ChainConfig,
   Court,
   Decision,
@@ -109,7 +110,12 @@ export interface AppealHold {
 
 export type FoundLookup = Extract<DisputeLookup, { status: "found" }>;
 
-export type CaseData = { readonly status: "no-id"; readonly chainId: number } | CaseDispute;
+/** `useCase`'s dispute: what the sections show, and the record the details were read with (`null` while they are not read). */
+interface CaseDisputeData extends CaseDispute {
+  readonly detailsRecord: ArbitratorDispute | null;
+}
+
+export type CaseData = { readonly status: "no-id"; readonly chainId: number } | CaseDisputeData;
 
 export interface CaseSectionProps {
   readonly dispute: CaseDispute;

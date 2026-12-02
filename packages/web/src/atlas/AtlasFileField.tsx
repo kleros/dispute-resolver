@@ -1,6 +1,6 @@
 import { Button, FileUploader } from "@kleros/ui-components-library";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useConnectWallet, useWallet } from "../wallet";
+import { useConnectWallet, useHoldWhile, useWallet, useWritesInFlight } from "../wallet";
 import { useAtlasUpload } from "./context";
 import { failure, reasonOf } from "./failures";
 import { limitsHint } from "./limits";
@@ -63,9 +63,11 @@ export function AtlasFileField({ role, value, onUploaded, onCleared, label = "Fi
   const uploader = useAtlasUpload();
   const wallet = useWallet();
   const connect = useConnectWallet();
+  const holds = useWritesInFlight();
   const labelId = useId();
   const [pending, setPending] = useState<File | null>(null);
   const [failed, setFailed] = useState<UploadFailure | null>(null);
+  useHoldWhile(pending !== null || failed !== null);
   // Remounting the library's dropzone is the only way to clear the file name it keeps after a failed or reset upload.
   const [failures, setFailures] = useState(0);
   const uploadedFile = useMemo(() => (value === null ? undefined : new File([], value.fileName)), [value]);
@@ -108,7 +110,8 @@ export function AtlasFileField({ role, value, onUploaded, onCleared, label = "Fi
     setPending(file);
     let result: UploadResult;
     try {
-      result = await uploader.upload(file, role);
+      // Held apart from the field: the field can unmount while its upload and sign-in go on.
+      result = await holds.holdUntilSettled(uploader.upload(file, role));
     } catch (error) {
       result = failure.uploadFailed(reasonOf(error));
     }

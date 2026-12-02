@@ -34,15 +34,15 @@ export function renderWithProviders(ui: ReactElement, options: RenderWithProvide
       <TestDataProvider deps={deps}>
         <TestWalletProvider wallet={wallet}>
           <TestAtlasProvider uploader={uploader}>
-            <ToastProvider>
-              <WriteToasts>
-                <WritesInFlightProvider>
+            <WritesInFlightProvider>
+              <ToastProvider>
+                <WriteToasts>
                   <ChainNoticeToasts>
                     <ColorSchemeProvider store={colorScheme}>{children}</ColorSchemeProvider>
                   </ChainNoticeToasts>
-                </WritesInFlightProvider>
-              </WriteToasts>
-            </ToastProvider>
+                </WriteToasts>
+              </ToastProvider>
+            </WritesInFlightProvider>
           </TestAtlasProvider>
         </TestWalletProvider>
       </TestDataProvider>
