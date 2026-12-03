@@ -310,6 +310,17 @@ function fundButton(container: HTMLElement): HTMLElement {
   return within(container).getByRole("button", { name: /^Fund/ });
 }
 
+/** Dispute 1 in its appeal period with a connected wallet and the Appeal section open; every Fund's receipt has `status`. */
+async function showFundCase(user: UserEvent, status: WriteReceipt["status"]): Promise<FoundLookup> {
+  vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
+  const current = await showCase(
+    { lookups: [record(3)] },
+    { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, status)) }) },
+  );
+  await openItem(user, "Appeal");
+  return current;
+}
+
 async function openEvidenceModal(user: UserEvent): Promise<HTMLElement> {
   if (screen.queryByRole("button", { name: "Submit New Evidence" }) === null) await openItem(user, "Evidence");
   await user.click(await screen.findByRole("button", { name: "Submit New Evidence" }));
@@ -403,12 +414,7 @@ describe("reload on return: when it fires", () => {
   it("after a confirmed Fund, a return reloads the page only once the Fund's toast has hidden", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
-    vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = await showCase(
-      { lookups: [record(3)] },
-      { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt()) }) },
-    );
-    await openItem(user, "Appeal");
+    const current = await showFundCase(user, "success");
     await user.click(fundButton(await card("No")));
     expect(await within(toastRegion()).findByText("Transaction confirmed")).toBeInTheDocument();
 
@@ -427,12 +433,7 @@ describe("reload on return: when it fires", () => {
 
   it("after a failed Fund of the suggested amount, a return reloads the page only once its toast was dismissed", async () => {
     const user = userEvent.setup();
-    vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = await showCase(
-      { lookups: [record(3)] },
-      { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, "reverted")) }) },
-    );
-    await openItem(user, "Appeal");
+    const current = await showFundCase(user, "reverted");
     await user.click(fundButton(await card("No")));
     expect(await within(toastRegion()).findByText("Transaction failed")).toBeInTheDocument();
 
@@ -446,12 +447,7 @@ describe("reload on return: when it fires", () => {
 
   it("after a failed Fund of a typed amount, the amount stays and keeps the page from reloading after the toast was dismissed, until it is cleared", async () => {
     const user = userEvent.setup();
-    vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = await showCase(
-      { lookups: [record(3)] },
-      { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, "reverted")) }) },
-    );
-    await openItem(user, "Appeal");
+    const current = await showFundCase(user, "reverted");
     const field = contributionField(await card("No"));
     await user.clear(field);
     await user.type(field, "0.5");
