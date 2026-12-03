@@ -6,7 +6,7 @@ import type { WalletSetup } from "./types";
 import { useWritesInFlight } from "./writesInFlight";
 
 /** What the page-wide guards say at one instant. */
-export interface CommitGuards {
+interface CommitGuards {
   /** Nothing holds the page, no toast is listed, and the wallet is idle with its modal closed. */
   readonly clear: boolean;
   /** The holds' generation: a commit needs the one its check began with, so no hold started or ended meanwhile. */
@@ -38,8 +38,5 @@ export function useCommitGuards(): () => CommitGuards {
   useLayoutEffect(() => {
     currentSetup.current = setup;
   }, [setup]);
-  return useCallback(
-    () => ({ clear: !holds.isHeld() && !toastsListed() && !walletBusy(currentSetup.current), generation: holds.generation() }),
-    [holds, toastsListed],
-  );
+  return useCallback(() => ({ clear: !holds.isHeld() && !toastsListed() && !walletBusy(currentSetup.current), generation: holds.generation() }), [holds, toastsListed]);
 }

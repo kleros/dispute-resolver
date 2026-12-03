@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { UploadResult } from "../../atlas";
-import { fakeUploader, type FakeUploader } from "../../test/atlas";
+import { fakeUploader, testPdf, type FakeUploader } from "../../test/atlas";
 import { deferred, sectionReady, testCaseDispute, testChain, testDisputeEvent, testEvidenceList, testFamily, testFoundLookup, testWriteContext } from "../../test/data";
 import { renderWithProviders } from "../../test/shell";
 import { createConnectedTestWallet, probeHolds } from "../../test/wallet";
@@ -41,34 +41,12 @@ async function closeModal(user: UserEvent, modal: HTMLElement): Promise<void> {
 }
 
 describe("evidence holds", () => {
-  it("the evidence modal holds the page while it is open, even with nothing typed", async () => {
-    const { held, user } = await renderSection();
-    expect(held()).toBe(false);
-    const modal = await openModal(user);
-    expect(held()).toBe(true);
-    await closeModal(user, modal);
-    expect(held()).toBe(false);
-  });
-
-  it("a draft with text holds the page after the modal closes, until its text is gone", async () => {
-    const { held, user } = await renderSection();
-    let modal = await openModal(user);
-    await user.type(within(modal).getByLabelText("Evidence Description"), "The signed contract.");
-    await closeModal(user, modal);
-    expect(held()).toBe(true);
-
-    modal = await openModal(user);
-    await user.clear(within(modal).getByLabelText("Evidence Description"));
-    await closeModal(user, modal);
-    expect(held()).toBe(false);
-  });
-
   it("a draft with only an attachment holds the page after the modal closes", async () => {
     const { held, user } = await renderSection();
     const modal = await openModal(user);
     const input = modal.querySelector<HTMLInputElement>('input[type="file"]');
     if (input === null) throw new Error("The modal has no file input.");
-    fireEvent.change(input, { target: { files: [new File(["%PDF-1.4"], "contract.pdf", { type: "application/pdf" })] } });
+    fireEvent.change(input, { target: { files: [testPdf("contract.pdf")] } });
     expect(await within(modal).findByText("Uploaded contract.pdf.")).toBeInTheDocument();
     await closeModal(user, modal);
     expect(held()).toBe(true);

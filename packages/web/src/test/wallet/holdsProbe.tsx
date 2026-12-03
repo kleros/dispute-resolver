@@ -12,7 +12,7 @@ function HoldsProbe({ onHolds }: { readonly onHolds: (holds: WritesInFlight) => 
   return null;
 }
 
-export interface ProbedHolds {
+interface ProbedHolds {
   /** Rendered beside the screen under test, it finds the page holds that screen sees. */
   readonly probe: ReactElement;
   /** Something holds the page now. */

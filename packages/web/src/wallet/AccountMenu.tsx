@@ -68,8 +68,8 @@ function AccountPanel({ id, rootRef, panelRef, closing, onClose, address, wallet
         className="self-center"
         onPress={() => {
           onClose(false);
-          // Held on the promise: mutation callbacks stop once this panel unmounts, which this press does. As before, a
-          // failed disconnect shows nothing.
+          // Held on the promise: mutation callbacks stop once this panel unmounts, which this press does. A failed
+          // disconnect shows nothing.
           holds.holdUntilSettled(disconnectAsync()).catch(() => undefined);
         }}
       />

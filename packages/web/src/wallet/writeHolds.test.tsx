@@ -13,13 +13,17 @@ vi.mock("@wagmi/core", async (importOriginal) => ({ ...(await importOriginal<typ
 
 const WORDING: WriteWording = { doing: "funding “Yes” with 1 ETH", done: "Funded “Yes” with 1 ETH." };
 
+function useWrites() {
+  return { write: useWrite(), sequence: useWriteSequence(), holds: useWritesInFlight() };
+}
+
 /** The receipt and the refresh after it, each answered when the test says so. */
 async function renderWrites() {
   const receipt = deferred<WriteReceipt>();
   const refresh = deferred<undefined>();
   const onMined = vi.fn(() => refresh.promise);
   const { wrapper } = holdsWrapper(await createConnectedTestWallet(), createTestDeps({ waitForReceipt: () => receipt.promise }));
-  const { result } = renderHook(() => ({ write: useWrite(), sequence: useWriteSequence(), holds: useWritesInFlight() }), { wrapper });
+  const { result } = renderHook(useWrites, { wrapper });
   return { result, receipt, refresh, onMined };
 }
 
@@ -29,12 +33,15 @@ beforeEach(() => {
 });
 
 describe("write holds", () => {
-  it("a write holds the page from the press until it settles, the refresh after it included", async () => {
+  it.each<{ readonly api: string; readonly start: (writes: ReturnType<typeof useWrites>, onMined: () => Promise<undefined>) => Promise<WriteOutcome> }>([
+    { api: "a write", start: (writes, onMined) => writes.write.execute(testWriteBuild(1), { pageChainId: 1, onMined, wording: WORDING }) },
+    { api: "a withdrawal sequence", start: (writes, onMined) => writes.sequence.execute([testWriteBuild(1)], { pageChainId: 1, onMined, wording: () => WORDING }) },
+  ])("$api holds the page from the press until it settles, the refresh after it included", async ({ start }) => {
     const { result, receipt, refresh, onMined } = await renderWrites();
     const before = result.current.holds.generation();
     let outcome: Promise<WriteOutcome> = Promise.resolve({ phase: "rejected" });
     act(() => {
-      outcome = result.current.write.execute(testWriteBuild(1), { pageChainId: 1, onMined, wording: WORDING });
+      outcome = start(result.current, onMined);
     });
     expect(result.current.holds.isHeld()).toBe(true);
 
@@ -50,26 +57,5 @@ describe("write holds", () => {
     });
     expect(result.current.holds.isHeld()).toBe(false);
     expect(result.current.holds.generation()).toBe(before + 2);
-  });
-
-  it("a withdrawal sequence holds the page from the press until it settles, the refresh after it included", async () => {
-    const { result, receipt, refresh, onMined } = await renderWrites();
-    let outcome: Promise<WriteOutcome> = Promise.resolve({ phase: "rejected" });
-    act(() => {
-      outcome = result.current.sequence.execute([testWriteBuild(1)], { pageChainId: 1, onMined, wording: () => WORDING });
-    });
-    expect(result.current.holds.isHeld()).toBe(true);
-
-    receipt.resolve(testReceipt());
-    await waitFor(() => {
-      expect(onMined).toHaveBeenCalledOnce();
-    });
-    expect(result.current.holds.isHeld()).toBe(true);
-
-    await act(async () => {
-      refresh.resolve(undefined);
-      await outcome;
-    });
-    expect(result.current.holds.isHeld()).toBe(false);
   });
 });

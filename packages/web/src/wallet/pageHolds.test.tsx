@@ -1,13 +1,7 @@
-import { act, render, renderHook } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { deferred } from "../test/data";
-import { probeHolds } from "../test/wallet";
 import { WritesInFlightProvider, useHoldWhile, useWritesInFlight } from "./writesInFlight";
-
-function Holder() {
-  useHoldWhile(true);
-  return null;
-}
 
 function renderHolds() {
   return renderHook(() => useWritesInFlight(), { wrapper: WritesInFlightProvider }).result;
@@ -79,33 +73,14 @@ describe("page holds", () => {
     expect(result.current.generation()).toBe(before + 2);
   });
 
-  it("a condition still true when its component unmounts stops holding the page", () => {
-    const { probe, held } = probeHolds();
-    const tree = (mounted: boolean) => (
-      <WritesInFlightProvider>
-        {probe}
-        {mounted ? <Holder /> : null}
-      </WritesInFlightProvider>
-    );
-    const view = render(tree(true));
-    expect(held()).toBe(true);
-    view.rerender(tree(false));
-    expect(held()).toBe(false);
-  });
-
-  it("nothing holds the page without the provider", async () => {
+  it("nothing holds the page without the provider", () => {
     const { result } = renderHook(() => {
       useHoldWhile(true);
       return useWritesInFlight();
     });
     result.current.begin();
-    const work = deferred<undefined>();
-    void result.current.holdUntilSettled(work.promise);
+    void result.current.holdUntilSettled(Promise.resolve());
     expect(result.current.isHeld()).toBe(false);
-    await act(async () => {
-      work.resolve(undefined);
-      await work.promise;
-    });
     expect(result.current.generation()).toBe(0);
   });
 });

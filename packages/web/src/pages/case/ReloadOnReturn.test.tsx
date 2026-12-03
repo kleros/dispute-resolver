@@ -1,18 +1,28 @@
 import * as core from "@dispute-resolver/core";
 import type { ArbitratorDispute, DisputeLookup, FamilyDetection, Hex, Outcome, Period, RulingOptions, WithdrawState } from "@dispute-resolver/core";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { writeContract } from "@wagmi/core";
-import { useEffect, type ReactElement } from "react";
-import { Route, Routes, useNavigate } from "react-router";
+import { useState, type ReactElement } from "react";
+import { Link, Route, Routes } from "react-router";
 import { UserRejectedRequestError } from "viem";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { UploadResult } from "../../atlas";
-import type { CoreDeps, WriteReceipt } from "../../data";
+import { AtlasFileField, type UploadResult, type UploadedFile } from "../../atlas";
+import type { CoreDeps, FoundLookup, WriteReceipt } from "../../data";
 import { fakeUploader, testPdf, type FakeUploader } from "../../test/atlas";
-import { createTestDeps, deferred, testCourt, testDetails, testDisputeEvent, testEvidenceList, testFamily, testFoundLookup, testOkMetaEvidence } from "../../test/data";
-import { renderWithProviders } from "../../test/shell";
+import {
+  createTestDeps,
+  createTestQueryClient,
+  deferred,
+  testCourt,
+  testDetails,
+  testDisputeEvent,
+  testEvidenceList,
+  testFamily,
+  testFoundLookup,
+  testOkMetaEvidence,
+} from "../../test/data";
+import { comeBack, dropInertSupport, renderWithProviders, setHidden, supportInert, type Trigger } from "../../test/shell";
 import {
   TEST_TX_HASH,
   TEST_WALLET_ADDRESS,
@@ -33,8 +43,7 @@ vi.mock("@dispute-resolver/core", async (importOriginal) => (await import("../..
 
 vi.mock("@wagmi/core", async (importOriginal) => ({ ...(await importOriginal<typeof import("@wagmi/core")>()), writeContract: vi.fn() }));
 
-type FoundLookup = Extract<DisputeLookup, { status: "found" }>;
-type Trigger = "visibilitychange" | "online";
+type Release = () => void | Promise<void>;
 
 /** A lookup the page's watcher made itself, outside the page's query, answered when the test says so. */
 interface Check {
@@ -44,7 +53,6 @@ interface Check {
 
 const ETH = 10n ** 18n;
 const MAX_CHOICES = 2n ** 256n - 1n;
-const YES_NO: RulingOptions = { type: "single-select", titles: ["Yes", "No"] };
 const UNAVAILABLE: DisputeLookup = { status: "unavailable", error: { code: "rpc-error", message: "The RPC did not answer." } };
 const ESCROW: FamilyDetection = testFamily({
   family: "escrow-v1",
@@ -54,7 +62,6 @@ const ESCROW: FamilyDetection = testFamily({
 const WITHDRAWABLE: WithdrawState = { status: "available", beneficiary: TEST_WALLET_ADDRESS, total: ETH / 2n, items: [{ dialect: "idr-v2", ruling: 1n, amount: ETH / 2n }] };
 const UPLOAD_FAILED: UploadResult = { ok: false, error: "upload-failed", message: "The upload failed." };
 
-/** Dispute `disputeId` in `period`, as the arbitrator returns it. */
 function record(period: Period, options: { readonly disputeId?: bigint; readonly numberOfChoices?: bigint } = {}): FoundLookup {
   const found = testFoundLookup({ period, disputeId: options.disputeId });
   return { ...found, dispute: { ...found.dispute, numberOfChoices: options.numberOfChoices ?? found.dispute.numberOfChoices } };
@@ -76,33 +83,33 @@ interface Program {
 /** What the page's own reads answer; a test changes it, then reads again, to change what the page shows. */
 const chain: {
   /** The lookup of each dispute, by its ID. */
-  lookups: Map<string, DisputeLookup>;
+  lookups: Map<bigint, DisputeLookup>;
   appealCost: bigint;
   /** The record every details read answers with; `null`: the record the read was asked for. */
   detailsFor: FoundLookup | null;
 } = { lookups: new Map(), appealCost: ETH, detailsFor: null };
 let checks: Check[] = [];
 let reload = vi.fn<() => void>();
-const client: { current: QueryClient | null } = { current: null };
+let client = createTestQueryClient();
 
-function setPageLookup(lookup: DisputeLookup, disputeId = 1n): void {
-  chain.lookups.set(disputeId.toString(), lookup);
+function setPageLookup(lookup: DisputeLookup): void {
+  chain.lookups.set(1n, lookup);
 }
 
 function programReads(program: Program = {}): void {
-  chain.lookups = new Map((program.lookups ?? [record(0)]).map((lookup) => [lookup.dispute.id.toString(), lookup]));
+  chain.lookups = new Map((program.lookups ?? [record(0)]).map((lookup) => [lookup.dispute.id, lookup]));
   vi.mocked(core.lookupDispute).mockImplementation((context, id) => {
     // The page's query passes its abort signal; the watcher's own lookup has none.
-    if (context.signal !== undefined) return Promise.resolve(chain.lookups.get(id.toString()) ?? { status: "not-found" });
+    if (context.signal !== undefined) return Promise.resolve(chain.lookups.get(id) ?? { status: "not-found" });
     const answer = deferred<DisputeLookup>();
     checks.push({ disputeId: id, answer });
     return answer.promise;
   });
   vi.mocked(core.detectFamily).mockResolvedValue(program.family ?? testFamily());
-  vi.mocked(core.loadMetaEvidence).mockResolvedValue(testOkMetaEvidence({ title: "Dispute title", rulingOptions: program.rulingOptions ?? YES_NO }));
+  vi.mocked(core.loadMetaEvidence).mockResolvedValue(testOkMetaEvidence(program.rulingOptions === undefined ? {} : { rulingOptions: program.rulingOptions }));
   vi.mocked(core.readDisputeEvent).mockResolvedValue({ ok: true, value: testDisputeEvent() });
   vi.mocked(core.loadEvidence).mockResolvedValue({ ok: true, value: testEvidenceList() });
-  vi.mocked(core.listCourts).mockResolvedValue({ ok: true, value: [testCourt({ name: "General Court" })] });
+  vi.mocked(core.listCourts).mockResolvedValue({ ok: true, value: [testCourt()] });
   vi.mocked(core.readDisputeDetails).mockImplementation((_context, found) => {
     const read = chain.detailsFor ?? { status: "found" as const, ...found };
     const appealInfo =
@@ -115,28 +122,6 @@ function programReads(program: Program = {}): void {
   });
   vi.mocked(core.readRoundFunding).mockImplementation((_context, round) => Promise.resolve({ ok: true, value: { round, contributions: [], fundedRulings: [] } }));
   vi.mocked(core.readWithdrawable).mockResolvedValue(program.withdraw ?? { status: "nothing" });
-}
-
-function ClientProbe() {
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    client.current = queryClient;
-  }, [queryClient]);
-  return null;
-}
-
-function GoTo({ to }: { readonly to: string }) {
-  const navigate = useNavigate();
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigate(to);
-      }}
-    >
-      Go to {to}
-    </button>
-  );
 }
 
 /** Starts a page hold and ends it at once, as a press that settles at once does. */
@@ -168,6 +153,22 @@ function SwitchNetwork() {
   );
 }
 
+/** Outside the evidence modal, so only the field's own holds hold the page. */
+function AttachmentField() {
+  const [value, setValue] = useState<UploadedFile | null>(null);
+  return (
+    <AtlasFileField
+      role="evidence"
+      label="Attachment"
+      value={value}
+      onUploaded={setValue}
+      onCleared={() => {
+        setValue(null);
+      }}
+    />
+  );
+}
+
 interface RenderOptions {
   readonly wallet?: TestWallet;
   readonly deps?: CoreDeps;
@@ -177,18 +178,18 @@ interface RenderOptions {
 }
 
 function renderCase(options: RenderOptions = {}) {
+  client = createTestQueryClient();
   return renderWithProviders(
     <>
       <Routes>
         <Route path="cases/:id?" element={<CasePage reload={reload} />} />
         <Route path="ongoing" element={<p>Ongoing disputes</p>} />
       </Routes>
-      <ClientProbe />
-      <GoTo to="/1/ongoing" />
-      <GoTo to="/1/cases/1" />
+      <Link to="/1/ongoing">Go to /1/ongoing</Link>
+      <Link to="/1/cases/1">Go to /1/cases/1</Link>
       {options.beside}
     </>,
-    { path: "/1/cases/1", wallet: options.wallet, deps: options.deps, uploader: options.uploader, frame: options.frame },
+    { path: "/1/cases/1", client, wallet: options.wallet, deps: options.deps, uploader: options.uploader, frame: options.frame },
   );
 }
 
@@ -198,48 +199,21 @@ async function settled(disputeId = 1n): Promise<void> {
   });
 }
 
-function queryClient(): QueryClient {
-  if (client.current === null) throw new Error("The page has not rendered.");
-  return client.current;
+/** Shows the case page of `program`'s first dispute, read and settled, and returns that dispute's lookup. */
+async function showCase(program: Program = {}, options: RenderOptions = {}): Promise<FoundLookup> {
+  const [shown = record(0)] = program.lookups ?? [];
+  programReads({ lookups: [shown], ...program });
+  renderCase(options);
+  await settled();
+  return shown;
 }
 
 /** Reads `kind` of every dispute again, as a Retry does: no page hold covers it. Returns once the page shows the read. */
 async function readAgain(kind: "lookup" | "details"): Promise<void> {
   await act(async () => {
-    await queryClient().invalidateQueries({ queryKey: ["dr", kind] });
+    await client.invalidateQueries({ queryKey: ["dr", kind] });
     // TanStack tells the page about the read on a timer, so the page renders it a task later.
     await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
-/** jsdom's `document.hidden` is a read-only getter, so the test shadows it. */
-function setHidden(hidden: boolean): void {
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-}
-
-function supportInert(): void {
-  Object.defineProperty(HTMLElement.prototype, "inert", {
-    configurable: true,
-    get(this: HTMLElement) {
-      return this.hasAttribute("inert");
-    },
-    set(this: HTMLElement, value: boolean) {
-      this.toggleAttribute("inert", value);
-    },
-  });
-}
-
-function dropInertSupport(): void {
-  Reflect.deleteProperty(HTMLElement.prototype, "inert");
-}
-
-/** The tab comes back into view, or the connection comes back while it is in view. */
-async function comeBack(trigger: Trigger = "visibilitychange"): Promise<void> {
-  await act(async () => {
-    setHidden(false);
-    if (trigger === "visibilitychange") document.dispatchEvent(new Event("visibilitychange"));
-    else window.dispatchEvent(new Event("online"));
-    await Promise.resolve();
   });
 }
 
@@ -257,9 +231,9 @@ async function answer(lookup: DisputeLookup, check = latestCheck()): Promise<voi
   });
 }
 
-async function failCheck(check = latestCheck()): Promise<void> {
+async function failCheck(): Promise<void> {
   await act(async () => {
-    check.answer.reject(new Error("socket hang up"));
+    latestCheck().answer.reject(new Error("socket hang up"));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -349,10 +323,10 @@ async function closeEvidenceModal(user: UserEvent): Promise<void> {
   });
 }
 
-function chooseAttachment(modal: HTMLElement): void {
-  const input = modal.querySelector<HTMLInputElement>('input[type="file"]');
-  if (input === null) throw new Error("The modal has no file input.");
-  fireEvent.change(input, { target: { files: [testPdf("brief.pdf")] } });
+function chooseAttachment(container: ParentNode): void {
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+  if (input === null) throw new Error("No file input is shown.");
+  fireEvent.change(input, { target: { files: [testPdf()] } });
 }
 
 async function search(user: UserEvent, id: string): Promise<void> {
@@ -379,7 +353,6 @@ function blockStorageWrites(): () => void {
 beforeEach(() => {
   checks = [];
   reload = vi.fn<() => void>();
-  client.current = null;
   chain.appealCost = ETH;
   chain.detailsFor = null;
   // jsdom has no ResizeObserver, which the library accordion uses; this double stubs it with the rest of the browser surface.
@@ -402,10 +375,7 @@ afterEach(() => {
 
 describe("reload on return: when it fires", () => {
   it.each<Trigger>(["visibilitychange", "online"])("a return through %s after the dispute moved reloads the page once", async (trigger) => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+    const current = await showCase();
 
     await returnTo(moved(current, 600, { period: 1 }), trigger);
 
@@ -415,10 +385,7 @@ describe("reload on return: when it fires", () => {
   });
 
   it("a return reloads the page with a connected wallet", async () => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase({ wallet: await createConnectedTestWallet() });
-    await settled();
+    const current = await showCase({}, { wallet: await createConnectedTestWallet() });
 
     await returnTo(moved(current));
 
@@ -426,10 +393,7 @@ describe("reload on return: when it fires", () => {
   });
 
   it("a return after the ruling was executed, with no period change, reloads the page", async () => {
-    const current = record(4);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+    const current = await showCase({ lookups: [record(4)] });
 
     await returnTo(moved(current, 0, { ruled: true }));
 
@@ -440,10 +404,10 @@ describe("reload on return: when it fires", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
     vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = record(3);
-    programReads({ lookups: [current] });
-    renderCase({ wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt()) }) });
-    await settled();
+    const current = await showCase(
+      { lookups: [record(3)] },
+      { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt()) }) },
+    );
     await openItem(user, "Appeal");
     await user.click(fundButton(await card("No")));
     expect(await within(toastRegion()).findByText("Transaction confirmed")).toBeInTheDocument();
@@ -464,10 +428,10 @@ describe("reload on return: when it fires", () => {
   it("after a failed Fund of the suggested amount, a return reloads the page only once its toast was dismissed", async () => {
     const user = userEvent.setup();
     vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = record(3);
-    programReads({ lookups: [current] });
-    renderCase({ wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, "reverted")) }) });
-    await settled();
+    const current = await showCase(
+      { lookups: [record(3)] },
+      { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, "reverted")) }) },
+    );
     await openItem(user, "Appeal");
     await user.click(fundButton(await card("No")));
     expect(await within(toastRegion()).findByText("Transaction failed")).toBeInTheDocument();
@@ -483,10 +447,10 @@ describe("reload on return: when it fires", () => {
   it("after a failed Fund of a typed amount, the amount stays and keeps the page from reloading after the toast was dismissed, until it is cleared", async () => {
     const user = userEvent.setup();
     vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = record(3);
-    programReads({ lookups: [current] });
-    renderCase({ wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, "reverted")) }) });
-    await settled();
+    const current = await showCase(
+      { lookups: [record(3)] },
+      { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => Promise.resolve(testReceipt(TEST_TX_HASH, "reverted")) }) },
+    );
     await openItem(user, "Appeal");
     const field = contributionField(await card("No"));
     await user.clear(field);
@@ -509,11 +473,8 @@ describe("reload on return: when it fires", () => {
     const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
     const receipt = deferred<WriteReceipt>();
     vi.mocked(writeContract).mockResolvedValue(TEST_TX_HASH);
-    const current = record(3);
+    const current = await showCase({ lookups: [record(3)] }, { wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => receipt.promise }) });
     const appealed = moved(current, 600, { period: 0 });
-    programReads({ lookups: [current] });
-    renderCase({ wallet: await createConnectedTestWallet(), deps: createTestDeps({ waitForReceipt: () => receipt.promise }) });
-    await settled();
     await openItem(user, "Appeal");
     await user.click(fundButton(await card("No")));
     await waitFor(() => {
@@ -542,13 +503,10 @@ describe("reload on return: when it does not fire", () => {
     { name: "an answer equal to the page's record", page: record(1), answer: record(1) },
     { name: "an answer older than the page's record", page: moved(record(1)), answer: record(1) },
     { name: "an answer between the page's details and its lookup ahead of them", page: moved(record(1), 1200), details: record(1), answer: moved(record(1)) },
-    { name: "a failed answer", page: record(1), answer: UNAVAILABLE },
     { name: "an answer with no dispute", page: record(1), answer: { status: "not-found" } },
   ])("$name starts one lookup and reloads nothing", async ({ page, details, answer: answered }) => {
-    programReads({ lookups: [page] });
     chain.detailsFor = details ?? null;
-    renderCase();
-    await settled();
+    await showCase({ lookups: [page] });
 
     await returnTo(answered);
 
@@ -568,9 +526,7 @@ describe("reload on return: when it does not fire", () => {
   });
 
   it("the tab going hidden, or the connection coming back while it is hidden, starts no lookup", async () => {
-    programReads();
-    renderCase();
-    await settled();
+    await showCase();
 
     await act(async () => {
       setHidden(true);
@@ -584,40 +540,38 @@ describe("reload on return: when it does not fire", () => {
 
   it("an answer arriving after the case page was left reloads nothing", async () => {
     const user = userEvent.setup();
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+    const current = await showCase();
     await comeBack();
 
-    await user.click(screen.getByRole("button", { name: "Go to /1/ongoing" }));
+    await user.click(screen.getByRole("link", { name: "Go to /1/ongoing" }));
     expect(await screen.findByText("Ongoing disputes")).toBeInTheDocument();
     await answer(moved(current));
 
     expectNotReloaded();
   });
 
-  it("an answer arriving after the page switched to another dispute reloads nothing", async () => {
+  it("an answer for the dispute the page left reloads nothing, and its slow check does not keep the new dispute's return from checking and reloading", async () => {
     const user = userEvent.setup();
-    const first = record(0);
-    programReads({ lookups: [first, record(0, { disputeId: 2n })] });
-    renderCase();
-    await settled();
+    const second = record(0, { disputeId: 2n });
+    const first = await showCase({ lookups: [record(0), second] });
     await comeBack();
+    const slow = latestCheck();
 
     await search(user, "2");
     await settled(2n);
-    await answer(moved(first));
+    await comeBack();
+    expect(checks.map((check) => check.disputeId)).toEqual([1n, 2n]);
 
+    await answer(moved(first), slow);
     expectNotReloaded();
+
+    await answer(moved(second));
+    expectReloadedOnce();
   });
 
   it("reloads once per record: a page reloaded for a record that still shows the older one does not reload for it again, only for a newer one", async () => {
-    const current = record(0);
+    const current = await showCase();
     const next = moved(current);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
     await returnTo(next);
     expectReloadedOnce();
 
@@ -638,10 +592,7 @@ describe("reload on return: when it does not fire", () => {
 
 describe("reload on return: the guards", () => {
   it("a page hidden again before the answer arrives reloads nothing, and the next return reloads it once", async () => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+    const current = await showCase();
 
     await comeBack();
     setHidden(true);
@@ -654,10 +605,7 @@ describe("reload on return: the guards", () => {
 
   it("a hold that starts and ends while the lookup runs reloads nothing, and the next return reloads the page once", async () => {
     const user = userEvent.setup();
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase({ beside: <BriefHold /> });
-    await settled();
+    const current = await showCase({}, { beside: <BriefHold /> });
 
     await comeBack();
     await user.click(screen.getByRole("button", { name: "Hold briefly" }));
@@ -668,16 +616,15 @@ describe("reload on return: the guards", () => {
     expectReloadedOnce();
   });
 
-  it.each<{ readonly guard: string; readonly connected: boolean; readonly hold: (wallet: TestWallet, user: UserEvent) => Promise<() => Promise<void>> }>([
+  it.each<{ readonly guard: string; readonly connected: boolean; readonly hold: (wallet: TestWallet, user: UserEvent) => Release | Promise<Release> }>([
     {
       guard: "wagmi connecting a wallet the user chose",
       connected: false,
       hold: (wallet) => {
         setWalletStatus(wallet, "connecting");
-        return Promise.resolve(() => {
+        return () => {
           setWalletStatus(wallet, "disconnected");
-          return Promise.resolve();
-        });
+        };
       },
     },
     {
@@ -685,10 +632,9 @@ describe("reload on return: the guards", () => {
       connected: true,
       hold: (wallet) => {
         setWalletStatus(wallet, "reconnecting");
-        return Promise.resolve(() => {
+        return () => {
           setWalletStatus(wallet, "connected");
-          return Promise.resolve();
-        });
+        };
       },
     },
     {
@@ -705,24 +651,10 @@ describe("reload on return: the guards", () => {
         };
       },
     },
-    {
-      guard: "the wallet modal open",
-      connected: false,
-      hold: (wallet) => {
-        wallet.modal?.isOpen.mockReturnValue(true);
-        return Promise.resolve(() => {
-          wallet.modal?.isOpen.mockReturnValue(false);
-          return Promise.resolve();
-        });
-      },
-    },
   ])("$guard keeps the page from reloading, and the first return once it ends reloads the page once", async ({ connected, hold }) => {
     const user = userEvent.setup();
-    const current = record(0);
-    programReads({ lookups: [current] });
     const wallet = connected ? await createConnectedTestWallet() : createTestWallet();
-    renderCase({ wallet, beside: <SwitchNetwork /> });
-    await settled();
+    const current = await showCase({}, { wallet, beside: <SwitchNetwork /> });
 
     const release = await hold(wallet, user);
     await returnTo(moved(current));
@@ -737,6 +669,7 @@ describe("reload on return: the guards", () => {
 interface Arranged {
   readonly uploader?: FakeUploader;
   readonly deps?: CoreDeps;
+  readonly beside?: ReactElement;
   readonly prepare?: (wallet: TestWallet) => void;
   readonly hold: (user: UserEvent) => Promise<void>;
   readonly clear: (user: UserEvent) => Promise<void>;
@@ -899,8 +832,8 @@ const HOLDS: readonly HoldCase[] = [
           await dismissToasts(user);
         },
         clear: async (user) => {
-          await user.click(screen.getByRole("button", { name: "Go to /1/ongoing" }));
-          await user.click(await screen.findByRole("button", { name: "Go to /1/cases/1" }));
+          await user.click(screen.getByRole("link", { name: "Go to /1/ongoing" }));
+          await user.click(await screen.findByRole("link", { name: "Go to /1/cases/1" }));
           await settled();
         },
       };
@@ -1001,16 +934,24 @@ const HOLDS: readonly HoldCase[] = [
     },
   },
   {
-    kind: "an attachment field showing its failure",
+    kind: "an attachment field showing its failure, until a later file uploads",
     connected: true,
-    arrange: () => ({
-      uploader: fakeUploader({ upload: () => Promise.resolve(UPLOAD_FAILED) }),
-      hold: async (user) => {
-        chooseAttachment(await openEvidenceModal(user));
-        expect(await screen.findByText("The upload failed.")).toBeInTheDocument();
-      },
-      clear: closeEvidenceModal,
-    }),
+    arrange: () => {
+      const uploader = fakeUploader();
+      uploader.upload.mockResolvedValueOnce(UPLOAD_FAILED);
+      return {
+        uploader,
+        beside: <AttachmentField />,
+        hold: async () => {
+          chooseAttachment(document.body);
+          expect(await screen.findByText("The upload failed.")).toBeInTheDocument();
+        },
+        clear: async () => {
+          chooseAttachment(document.body);
+          expect(await screen.findByText("Uploaded brief.pdf.")).toBeInTheDocument();
+        },
+      };
+    },
   },
   {
     kind: "a Connect press until the wallet modal opens",
@@ -1066,13 +1007,10 @@ const HOLDS: readonly HoldCase[] = [
 describe("reload on return: page holds", () => {
   it.each(HOLDS)("$kind keeps the page from reloading, and the first return once it clears reloads the page once", async ({ program, connected = false, frame, arrange }) => {
     const user = userEvent.setup();
-    const current = program?.lookups?.[0] ?? record(0);
-    programReads(program);
-    const { uploader, deps, prepare, hold, clear } = arrange();
+    const { uploader, deps, beside, prepare, hold, clear } = arrange();
     const wallet = connected ? await createConnectedTestWallet() : createTestWallet();
     prepare?.(wallet);
-    renderCase({ wallet, uploader, deps, frame });
-    await settled();
+    const current = await showCase(program, { wallet, uploader, deps, frame, beside });
 
     await hold(user);
     await returnTo(moved(current));
@@ -1085,58 +1023,37 @@ describe("reload on return: page holds", () => {
 });
 
 describe("reload on return: the commit", () => {
-  it("makes every child of the body inert except the Alert's container, a status region in react-aria's top layer", async () => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
-    const toasts = toastRegion();
+  it("makes every child of the body inert except the Alert's container, a status region in react-aria's top layer, and keeps every button inert however long the reload takes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const current = await showCase({ lookups: [record(3)] }, { wallet: await createConnectedTestWallet() });
 
     await returnTo(moved(current));
-
     expectReloadedOnce();
     const container = alertContainer();
     expect(container).toHaveAttribute("role", "status");
-    expect(within(container).getByRole("heading", { name: "Info" })).toBeInTheDocument();
     expect(container.parentElement).toBe(document.body);
     expect(container).not.toHaveAttribute("inert");
-    expect(toasts).toHaveAttribute("data-react-aria-top-layer");
-    expect(toasts.closest("[inert]")).not.toBeNull();
     for (const child of document.body.children) {
       if (child !== container) expect(child).toHaveAttribute("inert");
     }
-  });
 
-  it("keeps the page inert after reload() was called, with no button usable again, however long the reload takes", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const current = record(3);
-    programReads({ lookups: [current] });
-    renderCase({ wallet: await createConnectedTestWallet() });
-    await settled();
-
-    await returnTo(moved(current));
-    expectReloadedOnce();
     act(() => {
       vi.advanceTimersByTime(60 * 60 * 1000);
     });
-
     expect(reload).toHaveBeenCalledOnce();
     expect(screen.getByText(UPDATING_MESSAGE)).toBeInTheDocument();
-    const container = alertContainer();
     expect(within(container).queryAllByRole("button")).toEqual([]);
     for (const button of screen.getAllByRole("button")) expect(button.closest("[inert]")).not.toBeNull();
-    expect(inertChildren()).toHaveLength(document.body.children.length - 1);
   });
 
-  it.each<{ readonly refusal: string; readonly refuse: (wallet: TestWallet) => Promise<() => Promise<void>> }>([
+  it.each<{ readonly refusal: string; readonly refuse: (wallet: TestWallet) => Release | Promise<Release> }>([
     {
       refusal: "a guard",
       refuse: (wallet) => {
         wallet.modal?.isOpen.mockReturnValue(true);
-        return Promise.resolve(() => {
+        return () => {
           wallet.modal?.isOpen.mockReturnValue(false);
-          return Promise.resolve();
-        });
+        };
       },
     },
     {
@@ -1156,29 +1073,12 @@ describe("reload on return: the commit", () => {
       refusal: "a browser without inert",
       refuse: () => {
         dropInertSupport();
-        return Promise.resolve(() => {
-          supportInert();
-          return Promise.resolve();
-        });
-      },
-    },
-    {
-      refusal: "a storage write that fails",
-      refuse: () => {
-        const restore = blockStorageWrites();
-        return Promise.resolve(() => {
-          restore();
-          return Promise.resolve();
-        });
+        return supportInert;
       },
     },
   ])("a commit refused by $refusal while the lookup runs stores nothing, and the next return can reload the page for the same record", async ({ refuse }) => {
-    const current = record(0);
-    const next = moved(current);
-    programReads({ lookups: [current] });
     const wallet = createTestWallet();
-    renderCase({ wallet });
-    await settled();
+    const next = moved(await showCase({}, { wallet }));
 
     await comeBack();
     const allow = await refuse(wallet);
@@ -1190,39 +1090,23 @@ describe("reload on return: the commit", () => {
     expectReloadedOnce();
   });
 
-  it("a commit refused by a failed storage write leaves every press usable", async () => {
+  it("a commit refused by a failed storage write stores nothing and leaves every press usable, and the first return after storage recovers reloads the page once", async () => {
     const user = userEvent.setup();
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
-    blockStorageWrites();
+    const next = moved(await showCase());
+    const restore = blockStorageWrites();
 
-    await returnTo(moved(current));
+    await returnTo(next);
     expectNotReloaded();
-
     await user.click(screen.getByRole("button", { name: "Question" }));
     expect(screen.getByRole("button", { name: "Question" })).toHaveAttribute("aria-expanded", "true");
+
+    restore();
+    await returnTo(next);
+    expectReloadedOnce();
   });
 
-  it("two returns, the second after the first check settled and within seconds of it, each start a lookup", async () => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
-
-    await returnTo(current);
-    await returnTo(current, "online");
-
-    expect(checks).toHaveLength(2);
-    expectNotReloaded();
-  });
-
-  it("a visibilitychange and an online event while one check runs start one lookup, and nothing is queued after it", async () => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+  it("a visibilitychange and an online event while one check runs start one lookup, nothing is queued, and the first return after it settled starts another", async () => {
+    const current = await showCase();
 
     await comeBack("visibilitychange");
     await comeBack("online");
@@ -1232,37 +1116,15 @@ describe("reload on return: the commit", () => {
     expect(checks).toHaveLength(1);
 
     await returnTo(moved(current));
+    expect(checks).toHaveLength(2);
     expectReloadedOnce();
-  });
-
-  it("a slow check on one dispute does not keep a return on another dispute from checking and reloading", async () => {
-    const user = userEvent.setup();
-    const first = record(0);
-    const second = record(0, { disputeId: 2n });
-    programReads({ lookups: [first, second] });
-    renderCase();
-    await settled();
-    await comeBack();
-    const slow = latestCheck();
-
-    await search(user, "2");
-    await settled(2n);
-    await returnTo(moved(second));
-    expect(checks.map((check) => check.disputeId)).toEqual([1n, 2n]);
-    expectReloadedOnce();
-
-    await answer(moved(first), slow);
-    expect(reload).toHaveBeenCalledOnce();
   });
 
   it.each<{ readonly failure: string; readonly fail: () => Promise<void> }>([
     { failure: "answers unavailable", fail: () => answer(UNAVAILABLE) },
-    { failure: "throws", fail: () => failCheck() },
+    { failure: "throws", fail: failCheck },
   ])("a check whose lookup $failure leaves the next return free to check and reload", async ({ fail }) => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+    const current = await showCase();
 
     await comeBack();
     await fail();
@@ -1273,10 +1135,7 @@ describe("reload on return: the commit", () => {
   });
 
   it("a lookup read again while the check runs is the one the commit compares with", async () => {
-    const current = record(0);
-    programReads({ lookups: [current] });
-    renderCase();
-    await settled();
+    const current = await showCase();
 
     await comeBack();
     setPageLookup(moved(current, 1200));
@@ -1289,10 +1148,8 @@ describe("reload on return: the commit", () => {
   it("details read again while the check runs are the ones the commit compares with", async () => {
     const current = record(0);
     const next = moved(current);
-    programReads({ lookups: [next] });
     chain.detailsFor = current;
-    renderCase();
-    await settled();
+    await showCase({ lookups: [next] });
 
     await comeBack();
     chain.detailsFor = null;

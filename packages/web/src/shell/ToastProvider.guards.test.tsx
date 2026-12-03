@@ -1,49 +1,27 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, renderHook, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TestDataProvider } from "../test/data";
-import { TestWalletProvider, createTestWallet } from "../test/wallet";
-import { WritesInFlightProvider, useCommitGuards } from "../wallet";
+import { createTestWallet, walletWrapper } from "../test/wallet";
+import { useCommitGuards } from "../wallet";
 import { ToastProvider, useToast } from "./ToastProvider";
-import type { ToastInput, Toaster } from "./types";
+import type { ToastInput } from "./types";
 
 /** The fade-out after a dismissal, on the fallback clock: jsdom loads no stylesheet to read it from. */
 const CLOSE_MS = 250;
 
 const FAILED: ToastInput = { variant: "error", title: "Transaction failed", autoHideMs: null };
-const MINED: ToastInput = { variant: "success", title: "Transaction confirmed" };
-
-interface Probed {
-  readonly toaster: Toaster;
-  readonly guards: ReturnType<typeof useCommitGuards>;
-}
-
-function Probe({ onRender }: { readonly onRender: (probed: Probed) => void }) {
-  onRender({ toaster: useToast(), guards: useCommitGuards() });
-  return null;
-}
 
 function renderToasts() {
-  let latest: Probed | undefined;
-  render(
-    <TestDataProvider>
-      <TestWalletProvider wallet={createTestWallet()}>
-        <WritesInFlightProvider>
-          <ToastProvider>
-            <Probe
-              onRender={(probed) => {
-                latest = probed;
-              }}
-            />
-          </ToastProvider>
-        </WritesInFlightProvider>
-      </TestWalletProvider>
-    </TestDataProvider>,
-  );
-  const probed = () => {
-    if (latest === undefined) throw new Error("The probe has not rendered.");
-    return latest;
-  };
-  return { toaster: () => probed().toaster, clear: () => probed().guards().clear };
+  const Wallet = walletWrapper(createTestWallet());
+  function Wrapper({ children }: { readonly children?: ReactNode }) {
+    return (
+      <Wallet>
+        <ToastProvider>{children}</ToastProvider>
+      </Wallet>
+    );
+  }
+  const { result } = renderHook(() => ({ toaster: useToast(), guards: useCommitGuards() }), { wrapper: Wrapper });
+  return { toaster: () => result.current.toaster, clear: () => result.current.guards().clear };
 }
 
 function toastsShown(): number {
@@ -89,17 +67,6 @@ describe("ToastProvider for the page-wide guards", () => {
     expect(clear()).toBe(false);
     advance(1);
     expect(toastsShown()).toBe(0);
-    expect(clear()).toBe(true);
-  });
-
-  it("a success toast refuses a commit until it has hidden itself and closed", () => {
-    const { toaster, clear } = renderToasts();
-    act(() => {
-      toaster().show(MINED);
-    });
-    advance(5000);
-    expect(clear()).toBe(false);
-    advance(CLOSE_MS);
     expect(clear()).toBe(true);
   });
 

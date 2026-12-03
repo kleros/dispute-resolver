@@ -29,7 +29,7 @@ function freezePage(): HTMLElement {
   const container = document.createElement("div");
   container.setAttribute("role", "status");
   // Outside react-aria's top layer, an open library Select would hide the Alert from screen readers.
-  container.setAttribute("data-react-aria-top-layer", "true");
+  container.dataset.reactAriaTopLayer = "true";
   document.body.append(container);
   return container;
 }

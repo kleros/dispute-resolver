@@ -9,16 +9,12 @@ function storageKey(chainId: number, disputeId: bigint): string {
 
 /** The record the page last reloaded for; `null` when none is stored or the storage cannot be read. */
 export function readReloadTarget(chainId: number, disputeId: bigint): DisputeRecord | null {
-  let raw: unknown;
   try {
     const text = window.sessionStorage.getItem(storageKey(chainId, disputeId));
-    if (text === null) return null;
-    raw = JSON.parse(text);
+    return text === null ? null : recordSchema.parse(JSON.parse(text));
   } catch {
     return null;
   }
-  const parsed = recordSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
 }
 
 /** Whether the record is stored. */

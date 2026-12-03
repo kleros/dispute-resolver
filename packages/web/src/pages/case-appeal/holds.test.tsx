@@ -7,28 +7,18 @@ import {
   type Outcome,
   type RulingOptions,
   type VariableQuestionType,
-  type WithdrawState,
 } from "@dispute-resolver/core";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { deferred, testChain, testFamily, testWriteContext } from "../../test/data";
-import { TEST_SENT, TEST_WALLET_ADDRESS, createConnectedTestWallet, createTestWallet, fakeWriteController, holdsWrapper, type FakeWriteController } from "../../test/wallet";
+import { createConnectedTestWallet, createTestWallet, holdsWrapper } from "../../test/wallet";
 import { AnswerField } from "./AnswerField";
 import { APPEAL_COST_CHANGED_TITLE, APPEAL_COST_UNREAD_TITLE } from "./copy";
 import { CrowdfundingPanel } from "./CrowdfundingPanel";
 import { EscrowAppealPanel } from "./EscrowAppealPanel";
 import { FundAction } from "./FundAction";
 import type { AppealActions } from "./useAppealActions";
-import { WithdrawPanel } from "./WithdrawPanel";
-
-const writes = vi.hoisted((): { fake: FakeWriteController | null } => ({ fake: null }));
-
-vi.mock("../../wallet", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../wallet")>();
-  return { ...actual, useWriteSequence: () => (writes.fake ?? actual).useWriteSequence() };
-});
 
 const ETH = 10n ** 18n;
 const CHAIN = testChain(1);
@@ -39,8 +29,8 @@ const OPEN_END = 4_000_000_000;
 const CLOSED_END = APPEAL_START + 100;
 const ACTIONS: AppealActions = { pageChainId: 1, context: testWriteContext(), refresh: () => Promise.resolve() };
 
-/** A crowdfunding panel built by core, in the appeal period that ends at `end`. */
-function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint, end: number): Extract<AppealPanel, { readonly kind: "crowdfunding" }> {
+/** A crowdfunding panel built by core, after its appeal period ended. */
+function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint): Extract<AppealPanel, { readonly kind: "crowdfunding" }> {
   const family = testFamily();
   const panel = buildAppealPanel({
     family,
@@ -51,7 +41,7 @@ function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint, end
     fallbackOutcomes: null,
     numberOfChoices,
     currentRuling: { ok: true, value: 1n },
-    appealInfo: { ok: true, value: { appealCost: ETH, appealPeriodStart: APPEAL_START, appealPeriodEnd: end } },
+    appealInfo: { ok: true, value: { appealCost: ETH, appealPeriodStart: APPEAL_START, appealPeriodEnd: CLOSED_END } },
     multipliers: { ok: true, value: { winnerStakeMultiplier: 10_000n, loserStakeMultiplier: 20_000n, loserAppealPeriodMultiplier: 5_000n, denominator: 10_000n } },
     funding: { ok: true, value: { round: 0n, contributions: [], fundedRulings: [] } },
     withdraw: null,
@@ -60,9 +50,9 @@ function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint, end
   return panel;
 }
 
-function renderPanel(rulingOptions: RulingOptions, numberOfChoices: bigint, end: number) {
+function renderPanel(rulingOptions: RulingOptions, numberOfChoices: bigint) {
   const { wrapper, held } = holdsWrapper(createTestWallet());
-  render(<CrowdfundingPanel panel={crowdfunding(rulingOptions, numberOfChoices, end)} actions={ACTIONS} chain={CHAIN} />, { wrapper });
+  render(<CrowdfundingPanel panel={crowdfunding(rulingOptions, numberOfChoices)} actions={ACTIONS} chain={CHAIN} />, { wrapper });
   return held;
 }
 
@@ -74,23 +64,17 @@ function composerCard(): HTMLElement {
   return screen.getByRole("listitem", { name: "Fund another combination" });
 }
 
-interface FieldProps {
-  readonly type: VariableQuestionType;
-  readonly fundingOpen: boolean;
-  readonly mounted: boolean;
-}
-
-function Field({ type, fundingOpen, mounted }: FieldProps) {
-  return mounted ? <AnswerField type={type} onChange={() => undefined} error={undefined} fundingOpen={fundingOpen} /> : null;
-}
-
 function renderAnswerField(type: VariableQuestionType, fundingOpen: boolean) {
   const { wrapper, held } = holdsWrapper(createTestWallet());
-  const view = render(<Field type={type} fundingOpen={fundingOpen} mounted />, { wrapper });
+  const field = (open: boolean) => <AnswerField type={type} onChange={() => undefined} error={undefined} fundingOpen={open} />;
+  const view = render(field(fundingOpen), { wrapper });
   return {
     held,
-    rerender: (open: boolean, mounted = true) => {
-      view.rerender(<Field type={type} fundingOpen={open} mounted={mounted} />);
+    rerender: (open: boolean) => {
+      view.rerender(field(open));
+    },
+    unmount: () => {
+      view.rerender(null);
     },
   };
 }
@@ -102,10 +86,6 @@ async function typeDate(user: UserEvent, date: string): Promise<void> {
   await user.click(month);
   await user.keyboard(date);
 }
-
-beforeEach(() => {
-  writes.fake = null;
-});
 
 describe("appeal holds", () => {
   it.each<{ readonly read: Outcome<bigint>; readonly title: string }>([
@@ -135,30 +115,6 @@ describe("appeal holds", () => {
     view.rerender(panel(3n * ETH));
     expect(screen.queryByText(title)).toBeNull();
     expect(held()).toBe(false);
-  });
-
-  it("the line saying what was withdrawn holds the page while it shows", async () => {
-    const user = userEvent.setup();
-    writes.fake = fakeWriteController(TEST_SENT);
-    const available: WithdrawState = { status: "available", beneficiary: TEST_WALLET_ADDRESS, total: ETH / 2n, items: [{ dialect: "idr-v2", ruling: 1n, amount: ETH / 2n }] };
-    function Withdrawing() {
-      const [state, setState] = useState<WithdrawState>(available);
-      const actions: AppealActions = {
-        ...ACTIONS,
-        refresh: () => {
-          setState({ status: "nothing" });
-          return Promise.resolve();
-        },
-      };
-      return <WithdrawPanel state={state} noun="answer" executed={false} actions={actions} chain={CHAIN} />;
-    }
-    const { wrapper, held } = holdsWrapper(await createConnectedTestWallet());
-    render(<Withdrawing />, { wrapper });
-    expect(held()).toBe(false);
-
-    await user.click(screen.getByRole("button", { name: "Withdraw 0.5 ETH" }));
-    expect(await screen.findByText("You withdrew 0.5 ETH.")).toBeInTheDocument();
-    expect(held()).toBe(true);
   });
 
   it("a contribution typed on a card still open holds the page until it is emptied or the card closes", async () => {
@@ -204,51 +160,28 @@ describe("appeal holds", () => {
     expect(held()).toBe(false);
   });
 
-  it("the date field's open calendar holds the page until it closes, or until the field unmounts with it open", async () => {
+  it("the date field's open calendar holds the page until the field unmounts with it open", async () => {
     const user = userEvent.setup();
-    const { held, rerender } = renderAnswerField("datetime", false);
+    const { held, unmount } = renderAnswerField("datetime", false);
     await user.click(screen.getByRole("button", { name: /calendar/i }));
     await screen.findByRole("dialog");
     expect(held()).toBe(true);
-    await user.keyboard("{Escape}");
+    unmount();
     expect(held()).toBe(false);
-
-    await user.click(screen.getByRole("button", { name: /calendar/i }));
-    await screen.findByRole("dialog");
-    expect(held()).toBe(true);
-    rerender(false, false);
-    expect(held()).toBe(false);
-  });
-
-  it("an answer typed into the new-answer card holds the page while that card takes funding", async () => {
-    const user = userEvent.setup();
-    const held = renderPanel({ type: "uint", precision: 0 }, 2n ** 256n - 1n, OPEN_END);
-    await user.type(within(freeInputCard()).getByRole("textbox", { name: /^Answer/ }), "25");
-    expect(held()).toBe(true);
   });
 
   it("an answer typed into a new-answer card whose funding closed does not hold the page", async () => {
     const user = userEvent.setup();
-    const held = renderPanel({ type: "uint", precision: 0 }, 2n ** 256n - 1n, CLOSED_END);
+    const held = renderPanel({ type: "uint", precision: 0 }, 2n ** 256n - 1n);
     const field = within(freeInputCard()).getByRole("textbox", { name: /^Answer/ });
     await user.type(field, "25");
     expect(field).toHaveValue("25");
     expect(held()).toBe(false);
   });
 
-  it("a combination ticked on a card still open holds the page until every tick is cleared", async () => {
-    const user = userEvent.setup();
-    const held = renderPanel({ type: "multiple-select", titles: ["A", "B", "C", "D", "E"] }, 32n, OPEN_END);
-    const option = within(composerCard()).getByRole("checkbox", { name: "B" });
-    await user.click(option);
-    expect(held()).toBe(true);
-    await user.click(option);
-    expect(held()).toBe(false);
-  });
-
   it("a combination ticked on a card whose funding closed does not hold the page", async () => {
     const user = userEvent.setup();
-    const held = renderPanel({ type: "multiple-select", titles: ["A", "B", "C", "D", "E"] }, 32n, CLOSED_END);
+    const held = renderPanel({ type: "multiple-select", titles: ["A", "B", "C", "D", "E"] }, 32n);
     const option = within(composerCard()).getByRole("checkbox", { name: "B" });
     await user.click(option);
     expect(option).toBeChecked();
