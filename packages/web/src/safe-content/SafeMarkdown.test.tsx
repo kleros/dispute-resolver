@@ -1,6 +1,10 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckedImage } from "./imageGuard";
 import { SafeMarkdown } from "./SafeMarkdown";
+
+vi.mock("./imageGuard", async (importOriginal) => ({ ...(await importOriginal<typeof import("./imageGuard")>()), loadCheckedImage: vi.fn(() => Promise.resolve(null)) }));
 
 function renderMarkdown(source: string, className?: string): HTMLElement {
   const root = render(<SafeMarkdown source={source} className={className} />).container.firstElementChild;
@@ -34,13 +38,167 @@ describe("SafeMarkdown links", () => {
   );
 });
 
+const observerState = { nearScreen: true };
+
+/** An `IntersectionObserver` that reports each observed element as near the screen when `observerState.nearScreen` is set. */
+class StubIntersectionObserver {
+  static readonly instances: StubIntersectionObserver[] = [];
+  readonly elements: Element[] = [];
+
+  constructor(
+    private readonly callback: IntersectionObserverCallback,
+    readonly options?: IntersectionObserverInit,
+  ) {
+    StubIntersectionObserver.instances.push(this);
+  }
+
+  observe(element: Element): void {
+    this.elements.push(element);
+    if (observerState.nearScreen) this.report();
+  }
+
+  disconnect(): void {
+    this.elements.length = 0;
+  }
+
+  report(): void {
+    const entries = this.elements.map((target) => ({ target, isIntersecting: true }) as IntersectionObserverEntry);
+    if (entries.length > 0) this.callback(entries, this as unknown as IntersectionObserver);
+  }
+}
+
+beforeEach(() => {
+  observerState.nearScreen = true;
+  StubIntersectionObserver.instances.length = 0;
+  vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("SafeMarkdown images", () => {
-  it("renders an https image without a referrer and lazily", () => {
-    const image = renderMarkdown("![diagram](https://example.com/a.png)").querySelector("img");
-    expect(image).toHaveAttribute("src", "https://example.com/a.png");
-    expect(image).toHaveAttribute("alt", "diagram");
-    expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
-    expect(image).toHaveAttribute("loading", "lazy");
+  const CID = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new Error("SafeMarkdown fetched outside loadCheckedImage"))),
+    );
+  });
+
+  afterEach(() => {
+    vi.mocked(loadCheckedImage).mockReset().mockResolvedValue(null);
+    vi.unstubAllGlobals();
+  });
+
+  const GATEWAY_URL = `https://cdn.kleros.link/ipfs/${CID}/a.png`;
+  const SIGNAL = expect.objectContaining({ signal: expect.any(AbortSignal) as unknown }) as unknown;
+
+  it.each([`/ipfs/${CID}/a.png`, `https://ipfs.io/ipfs/${CID}/a.png`])("shows the gateway image for %j once the check accepts it", async (src) => {
+    vi.mocked(loadCheckedImage).mockResolvedValue(GATEWAY_URL);
+    const root = renderMarkdown(`![diagram](${src})`);
+    expect(root.querySelector("img")).toBeNull();
+    const image = await screen.findByRole("img", { name: "diagram" });
+    expect(image).toHaveAttribute("src", GATEWAY_URL);
+    expect(loadCheckedImage).toHaveBeenCalledWith(GATEWAY_URL, SIGNAL);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows a refused gateway image as a notice with a link behind a confirmation, never as an image", async () => {
+    const root = renderMarkdown(`![diagram](/ipfs/${CID}/a.png)`);
+    expect(await screen.findByText("Image could not be shown")).toBeInTheDocument();
+    expect(root.querySelector("img")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Open file" }));
+    const link = within(await screen.findByRole("dialog")).getByRole("link");
+    expect(link).toHaveAttribute("href", GATEWAY_URL);
+  });
+
+  it("shows an image from another server from the checked blob URL", async () => {
+    vi.mocked(loadCheckedImage).mockResolvedValue("blob:checked");
+    renderMarkdown("![diagram](https://example.com/a.png)");
+    expect(await screen.findByRole("img", { name: "diagram" })).toHaveAttribute("src", "blob:checked");
+    expect(loadCheckedImage).toHaveBeenCalledWith("https://example.com/a.png", SIGNAL);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the blob URL of another server's image", "https://example.com/a.png", "blob:checked", ["blob:checked"]],
+    ["nothing for a gateway image", `/ipfs/${CID}/a.png`, GATEWAY_URL, []],
+  ])("revokes %s when the image leaves the page", async (_name, src, checked, revoked) => {
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { revokeObjectURL: revoke }));
+    vi.mocked(loadCheckedImage).mockResolvedValue(checked);
+    const { unmount } = render(<SafeMarkdown source={`![diagram](${src})`} />);
+    await screen.findByRole("img", { name: "diagram" });
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revoke.mock.calls.flat()).toEqual(revoked);
+  });
+
+  it("checks an image repeated on the page once, and revokes its blob only when the last copy leaves", async () => {
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { revokeObjectURL: revoke }));
+    vi.mocked(loadCheckedImage).mockResolvedValue("blob:checked");
+    const first = render(<SafeMarkdown source="![a](https://example.com/a.png)" />);
+    const second = render(<SafeMarkdown source="![b](https://example.com/a.png)" />);
+    expect(await screen.findAllByRole("img")).toHaveLength(2);
+    expect(loadCheckedImage).toHaveBeenCalledTimes(1);
+    first.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revoke).not.toHaveBeenCalled();
+    second.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revoke.mock.calls.flat()).toEqual(["blob:checked"]);
+  });
+
+  it("shows the fallback when the browser cannot decode a checked image", async () => {
+    vi.mocked(loadCheckedImage).mockResolvedValue("blob:checked");
+    renderMarkdown("![diagram](https://example.com/a.png)");
+    fireEvent.error(await screen.findByRole("img", { name: "diagram" }));
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("button", { name: "Image from example.com" })).toBeInTheDocument();
+  });
+
+  it("starts the check only when the image comes within 200px of the screen", async () => {
+    observerState.nearScreen = false;
+    vi.mocked(loadCheckedImage).mockResolvedValue("blob:checked");
+    renderMarkdown("![diagram](https://example.com/a.png)");
+    expect(loadCheckedImage).not.toHaveBeenCalled();
+    expect(StubIntersectionObserver.instances.map((observer) => observer.options?.rootMargin)).toEqual(["200px"]);
+    act(() => {
+      for (const observer of StubIntersectionObserver.instances) observer.report();
+    });
+    expect(await screen.findByRole("img", { name: "diagram" })).toHaveAttribute("src", "blob:checked");
+    expect(loadCheckedImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts the check when the image leaves the page before it ends", () => {
+    vi.mocked(loadCheckedImage).mockReturnValue(new Promise(() => undefined));
+    const { unmount } = render(<SafeMarkdown source="![diagram](https://example.com/a.png)" />);
+    const signal = vi.mocked(loadCheckedImage).mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("names the host of a refused image from another server and opens it only behind a confirmation", async () => {
+    const root = renderMarkdown("![diagram](https://example.com/a.png)");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Image from example.com" }));
+    expect(root.querySelector("img")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("example.com");
+    const link = within(dialog).getByRole("link", { name: "https://example.com/a.png" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("opens the confirmation, not the surrounding link, when the placeholder sits inside a link", async () => {
+    renderMarkdown("[![diagram](https://example.com/a.png)](https://example.org)");
+    const followed = fireEvent.click(await screen.findByRole("button", { name: "Image from example.com" }));
+    expect(followed).toBe(false);
+    expect(screen.getByRole("dialog")).toHaveTextContent("example.com");
   });
 
   it.each([
@@ -51,7 +209,7 @@ describe("SafeMarkdown images", () => {
     "![alt text](data:image/png;base64,AAAA)",
   ])("renders no image for %j, only its alt text", (source) => {
     const root = renderMarkdown(source);
-    expect(root.querySelector("img")).toBeNull();
+    expect(root.querySelector("img, button")).toBeNull();
     expect(root).toHaveTextContent("alt text");
   });
 });
@@ -299,11 +457,12 @@ describe("SafeMarkdown GitHub-flavored syntax of remark-parse 5", () => {
     expect(root.querySelector("p")?.textContent).toBe("[c@d.co[https://x]r");
   });
 
-  it("a link or an image in the label of an undefined reference with an identifier stays inside it", () => {
+  it("a link or an image in the label of an undefined reference with an identifier stays inside it", async () => {
     const root = renderMarkdown("[a [b](https://c) d][x]\n\n[a ![i](https://c) d][x]");
+    await screen.findByRole("button", { name: "Image from c" });
     expect(root.querySelector("a")).toBeNull();
-    expect([...root.querySelectorAll("p")].map((paragraph) => paragraph.textContent)).toEqual(["a [b](https://c) d", "a  d"]);
-    expect(root.querySelector("img")).toHaveAttribute("alt", "i");
+    expect([...root.querySelectorAll("p")].map((paragraph) => paragraph.textContent)).toEqual(["a [b](https://c) d", "a Image from c d"]);
+    expect(within(root).getByRole("button", { name: "Image from c" }).closest("p")).toBe(root.querySelectorAll("p")[1]);
   });
 
   it("a bare task marker is text without its brackets and no link", () => {

@@ -1,8 +1,8 @@
-import { isSafeNavigationUrl } from "@dispute-resolver/core";
 import type { ComponentProps, JSX } from "react";
 import Markdown from "react-markdown";
 import type { Components, ExtraProps } from "react-markdown";
 import { remarkLegacyGfm } from "./legacyGfm";
+import { MarkdownImage } from "./MarkdownImage";
 import { markdownUrlTransform } from "./markdownUrl";
 import type { SafeMarkdownProps } from "./types";
 
@@ -19,11 +19,6 @@ function MarkdownLink({ href, title, children }: ElementProps<"a">) {
       {children}
     </a>
   );
-}
-
-function MarkdownImage({ src, alt, title }: ElementProps<"img">) {
-  if (!isSafeNavigationUrl(src)) return alt ? <span>{alt}</span> : null;
-  return <img src={src} alt={alt ?? ""} title={title} referrerPolicy="no-referrer" loading="lazy" className="inline-block h-auto max-w-full align-middle" />;
 }
 
 function TaskCheckbox({ type, checked }: ElementProps<"input">) {

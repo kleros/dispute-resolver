@@ -1,7 +1,9 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MARKDOWN_CORPUS } from "../test/safe-content";
 import { Attachment, ExternalLink, SafeMarkdown } from ".";
+
+vi.mock("./imageGuard", async (importOriginal) => ({ ...(await importOriginal<typeof import("./imageGuard")>()), loadCheckedImage: vi.fn(() => new Promise(() => undefined)) }));
 
 describe("safe-content anchors", () => {
   it("every anchor opens in a new tab with rel noopener noreferrer", () => {
