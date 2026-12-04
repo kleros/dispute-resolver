@@ -1,8 +1,6 @@
 import type { ArbitratorDispute } from "@dispute-resolver/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLookupNow } from "../../data";
-import { Notice } from "../../ui";
 import { useCommitGuards } from "../../wallet";
 import { isNewer, reloadDue } from "./recordMoved";
 import { readReloadTarget, storeReloadTarget } from "./reloadTarget";
@@ -14,8 +12,6 @@ export interface ShownDispute {
   readonly details: ArbitratorDispute | null;
 }
 
-export const UPDATING_MESSAGE = "Updating the page to the dispute's latest state.";
-
 function reloadDocument(): void {
   window.location.reload();
 }
@@ -24,22 +20,11 @@ function pageVisible(): boolean {
   return !document.hidden;
 }
 
-function freezePage(): HTMLElement {
-  for (const child of document.body.children) child.toggleAttribute("inert", true);
-  const container = document.createElement("div");
-  container.setAttribute("role", "status");
-  // Outside react-aria's top layer, an open library Select would hide the Alert from screen readers.
-  container.dataset.reactAriaTopLayer = "true";
-  document.body.append(container);
-  return container;
-}
-
 function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
   const lookupNow = useLookupNow();
   const readGuards = useCommitGuards();
   const current = useRef<ShownDispute | null>(null);
   const inFlight = useRef(new Set<string>());
-  const [alertContainer, setAlertContainer] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     current.current = shown;
@@ -48,7 +33,7 @@ function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
     };
   }, [shown]);
 
-  // One synchronous step from the guards to the reload, so nothing can start between them.
+  // One synchronous step from the guards to the reload() call, so nothing can start between them.
   const commit = useCallback(
     (checked: ShownDispute, answer: ArbitratorDispute, generation: number) => {
       const guards = readGuards();
@@ -60,11 +45,7 @@ function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
       if (!reloadDue(answer, page.lookup, page.details)) return;
       const target = readReloadTarget(page.chainId, page.disputeId);
       if (target !== null && !isNewer(answer, target)) return;
-      if (!("inert" in HTMLElement.prototype) || !storeReloadTarget(page.chainId, page.disputeId, answer)) return;
-      const container = freezePage();
-      flushSync(() => {
-        setAlertContainer(container);
-      });
+      if (!storeReloadTarget(page.chainId, page.disputeId, answer)) return;
       reload();
     },
     [readGuards, reload],
@@ -90,7 +71,7 @@ function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
       });
   }, [commit, lookupNow, readGuards]);
 
-  return { check, alertContainer };
+  return check;
 }
 
 /** Apart from the check, so another trigger can call the same check. */
@@ -115,13 +96,7 @@ interface ReloadOnReturnProps {
 }
 
 export function ReloadOnReturn({ shown, reload = reloadDocument }: ReloadOnReturnProps) {
-  const { check, alertContainer } = useReloadCheck(shown, reload);
+  const check = useReloadCheck(shown, reload);
   useReturnTriggers(check);
-  if (alertContainer === null) return null;
-  return createPortal(
-    <div className="fixed inset-x-4 top-4 z-50 mx-auto max-w-[480px]">
-      <Notice variant="info" title="" body={UPDATING_MESSAGE} />
-    </div>,
-    alertContainer,
-  );
+  return null;
 }

@@ -7,22 +7,6 @@ export function setHidden(hidden: boolean): void {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
 }
 
-export function supportInert(): void {
-  Object.defineProperty(HTMLElement.prototype, "inert", {
-    configurable: true,
-    get(this: HTMLElement) {
-      return this.hasAttribute("inert");
-    },
-    set(this: HTMLElement, value: boolean) {
-      this.toggleAttribute("inert", value);
-    },
-  });
-}
-
-export function dropInertSupport(): void {
-  Reflect.deleteProperty(HTMLElement.prototype, "inert");
-}
-
 /** The tab comes back into view, or the connection comes back while it is in view. */
 export async function comeBack(trigger: Trigger = "visibilitychange"): Promise<void> {
   await act(async () => {

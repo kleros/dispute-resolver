@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UploadResult } from "../../atlas";
 import { fakeUploader } from "../../test/atlas";
 import { deferred, testCourt, testDetails, testDisputeEvent, testEvidenceList, testFamily, testFoundLookup, testOkMetaEvidence } from "../../test/data";
-import { comeBack, dropInertSupport, renderWithProviders, supportInert } from "../../test/shell";
+import { comeBack, renderWithProviders } from "../../test/shell";
 import { createConnectedTestWallet, installOfflineAppKitEnvironment } from "../../test/wallet";
 import { CasePage } from "../case";
 import { useCreateDispute } from "./useCreateDispute";
@@ -60,7 +60,6 @@ beforeEach(() => {
   checks = [];
   // jsdom has no ResizeObserver, which the library accordion uses; this double stubs it with the rest of the browser surface.
   installOfflineAppKitEnvironment();
-  supportInert();
   vi.mocked(core.lookupDispute).mockImplementation((context) => {
     // The page's query passes its abort signal; the watcher's own lookup has none.
     if (context.signal !== undefined) return Promise.resolve(PAGE);
@@ -80,7 +79,6 @@ afterEach(() => {
   cleanup();
   document.body.replaceChildren();
   Reflect.deleteProperty(document, "hidden");
-  dropInertSupport();
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();

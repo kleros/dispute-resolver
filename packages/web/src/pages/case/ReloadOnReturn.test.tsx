@@ -22,7 +22,7 @@ import {
   testFoundLookup,
   testOkMetaEvidence,
 } from "../../test/data";
-import { comeBack, dropInertSupport, renderWithProviders, setHidden, supportInert, type Trigger } from "../../test/shell";
+import { comeBack, renderWithProviders, setHidden, type Trigger } from "../../test/shell";
 import {
   TEST_TX_HASH,
   TEST_WALLET_ADDRESS,
@@ -37,7 +37,6 @@ import {
 } from "../../test/wallet";
 import { useNetworkSwitch, useWritesInFlight } from "../../wallet";
 import { CasePage } from "./index";
-import { UPDATING_MESSAGE } from "./ReloadOnReturn";
 
 vi.mock("@dispute-resolver/core", async (importOriginal) => (await import("../../test/data/mockCoreReads")).mockCoreReads(importOriginal));
 
@@ -250,26 +249,13 @@ function reloadTargets(): string[] {
   return Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index) ?? "").filter((key) => key.startsWith("dr-reload-target"));
 }
 
-function inertChildren(): Element[] {
-  return [...document.body.children].filter((child) => child.hasAttribute("inert"));
-}
-
 function expectNotReloaded(): void {
   expect(reload).not.toHaveBeenCalled();
   expect(reloadTargets()).toEqual([]);
-  expect(inertChildren()).toEqual([]);
-  expect(screen.queryByText(UPDATING_MESSAGE)).toBeNull();
 }
 
 function expectReloadedOnce(): void {
   expect(reload).toHaveBeenCalledOnce();
-  expect(screen.getByText(UPDATING_MESSAGE)).toBeInTheDocument();
-}
-
-function alertContainer(): HTMLElement {
-  const container = screen.getByText(UPDATING_MESSAGE).closest<HTMLElement>("[data-react-aria-top-layer]");
-  if (container === null) throw new Error("The Alert has no top-layer container.");
-  return container;
 }
 
 /** The app's own header; a dispute's summary has a header of its own. */
@@ -368,7 +354,6 @@ beforeEach(() => {
   chain.detailsFor = null;
   // jsdom has no ResizeObserver, which the library accordion uses; this double stubs it with the rest of the browser surface.
   installOfflineAppKitEnvironment();
-  supportInert();
   setHidden(false);
   vi.mocked(writeContract).mockReset();
 });
@@ -377,7 +362,6 @@ afterEach(() => {
   cleanup();
   document.body.replaceChildren();
   Reflect.deleteProperty(document, "hidden");
-  dropInertSupport();
   sessionStorage.clear();
   vi.useRealTimers();
   vi.clearAllMocks();
@@ -579,10 +563,31 @@ describe("reload on return: when it does not fire", () => {
     await settled();
     await returnTo(next);
     expect(reload).not.toHaveBeenCalled();
-    expect(inertChildren()).toEqual([]);
 
     await returnTo(moved(next));
     expectReloadedOnce();
+  });
+
+  it("a page whose reload the browser cancelled stays usable, does not reload again for the same record, and reloads once more for a newer one", async () => {
+    const user = userEvent.setup();
+    const current = await showCase();
+    const next = moved(current);
+    const bodyChildren = [...document.body.children];
+    await returnTo(next);
+    expectReloadedOnce();
+
+    for (const child of document.body.children) expect(child).not.toHaveAttribute("inert");
+    expect([...document.body.children]).toEqual(bodyChildren);
+    const question = screen.getByRole("button", { name: "Question" });
+    expect(question).toHaveAttribute("aria-expanded", "false");
+    await user.click(question);
+    expect(screen.getByRole("button", { name: "Question" })).toHaveAttribute("aria-expanded", "true");
+
+    await returnTo(next);
+    expect(reload).toHaveBeenCalledOnce();
+
+    await returnTo(moved(next));
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1019,29 +1024,6 @@ describe("reload on return: page holds", () => {
 });
 
 describe("reload on return: the commit", () => {
-  it("makes every child of the body inert except the Alert's container, a status region in react-aria's top layer, and keeps every button inert however long the reload takes", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const current = await showCase({ lookups: [record(3)] }, { wallet: await createConnectedTestWallet() });
-
-    await returnTo(moved(current));
-    expectReloadedOnce();
-    const container = alertContainer();
-    expect(container).toHaveAttribute("role", "status");
-    expect(container.parentElement).toBe(document.body);
-    expect(container).not.toHaveAttribute("inert");
-    for (const child of document.body.children) {
-      if (child !== container) expect(child).toHaveAttribute("inert");
-    }
-
-    act(() => {
-      vi.advanceTimersByTime(60 * 60 * 1000);
-    });
-    expect(reload).toHaveBeenCalledOnce();
-    expect(screen.getByText(UPDATING_MESSAGE)).toBeInTheDocument();
-    expect(within(container).queryAllByRole("button")).toEqual([]);
-    for (const button of screen.getAllByRole("button")) expect(button.closest("[inert]")).not.toBeNull();
-  });
-
   it.each<{ readonly refusal: string; readonly refuse: (wallet: TestWallet) => Release | Promise<Release> }>([
     {
       refusal: "a guard",
@@ -1063,13 +1045,6 @@ describe("reload on return: the commit", () => {
           await readAgain("lookup");
           await settled();
         };
-      },
-    },
-    {
-      refusal: "a browser without inert",
-      refuse: () => {
-        dropInertSupport();
-        return supportInert;
       },
     },
   ])("a commit refused by $refusal while the lookup runs stores nothing, and the next return can reload the page for the same record", async ({ refuse }) => {
