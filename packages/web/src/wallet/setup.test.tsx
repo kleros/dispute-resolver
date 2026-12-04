@@ -105,14 +105,15 @@ describe("createWalletSetupStore", () => {
     expect(loadAppKit).not.toHaveBeenCalled();
   });
 
-  it("with a project ID the first render gets a pending stand-in with no connector and no storage, before AppKit loads", () => {
+  it("with a project ID the first render gets a pending stand-in with no connector and no storage, whose modal reads closed, before AppKit loads", () => {
     const loadAppKit = vi.fn<() => Promise<CreateAppKitSetup>>();
     const store = createWalletSetupStore(buildAppConfig(WITH_PROJECT_ID, LOCATION), loadAppKit);
     const { setup, pending } = store.getSnapshot();
     expect(pending).toBe(true);
-    expect(setup.mode).toBe("appkit");
+    if (setup.mode !== "appkit") throw new Error("Expected the AppKit stand-in.");
     expect(setup.wagmiConfig.connectors).toEqual([]);
     expect(setup.wagmiConfig.storage).toBeNull();
+    expect(setup.modal.isOpen()).toBe(false);
     expect(loadAppKit).not.toHaveBeenCalled();
   });
 

@@ -3,7 +3,7 @@ import { Button, TextField } from "@kleros/ui-components-library";
 import { useId, useState } from "react";
 import { formatEther } from "viem";
 import { formatAmount, useChainNow } from "../../ui";
-import { useWrite, type WriteStatus } from "../../wallet";
+import { useHoldWhile, useWrite, type WriteStatus } from "../../wallet";
 import { parseContribution } from "./contribution";
 import { fundWording } from "./copy";
 import type { AppealActions } from "./useAppealActions";
@@ -98,6 +98,7 @@ export function FundAction({ subject, answer, code, suggested, deadline, state, 
   const locked = suggested === 0n || state !== "open";
   const typed = useTypedContribution(code, locked, suggested);
   const { edited } = typed;
+  useHoldWhile(state === "open" && edited !== null && edited !== "");
   const text = locked ? formatEther(suggested) : (edited ?? formatEther(suggested));
   const contribution = parseContribution(text);
   const error = edited === null || locked || contribution.ok ? undefined : contribution.message;

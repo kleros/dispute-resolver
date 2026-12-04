@@ -151,9 +151,10 @@ describe("a minified production build that imports a test double fails the check
    * Modules no marker can find once minified. `TestWalletProvider` carries no string of its own and is inert without a
    * double that is caught: it renders the app's wallet provider over a `TestWallet`, which only `createTestWallet` makes.
    * `appRoutePatterns` holds only the Netlify route patterns that every build ships in `dist/_headers`, so a marker for
-   * them would flag every clean build.
+   * them would flag every clean build. `tabReturn` holds only DOM shims whose strings (`visibilitychange`, `online`)
+   * the app's reload on return ships too, so a marker for them would also flag every clean build.
    */
-  const UNMARKED_MODULES = new Set(["routing/appRoutePatterns.ts", "wallet/TestWalletProvider.tsx"]);
+  const UNMARKED_MODULES = new Set(["routing/appRoutePatterns.ts", "shell/tabReturn.ts", "wallet/TestWalletProvider.tsx"]);
 
   /** Vite's settings for a client build of this package, without its config file (no plugin, no .env). */
   const BASE_CONFIG = {

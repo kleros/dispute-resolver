@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { useAtlasUpload, type UploadFailure, type UploadedFile } from "../../atlas";
 import type { NoticeVariant } from "../../ui";
 import { useCaseRefresh, type CaseWriteContext } from "../../data";
-import { useWrite, useWriteAccess, type WriteAccess, type WriteWording } from "../../wallet";
+import { useWrite, useWriteAccess, useWritesInFlight, type WriteAccess, type WriteWording } from "../../wallet";
 
 const EVIDENCE_FILE_NAME = "evidence.json";
 
@@ -33,7 +33,7 @@ interface EvidenceSubmission {
   readonly access: WriteAccess;
   /** `null` before the first attempt, after `clear()`, and whenever the attempt reached the write. */
   readonly notice: SubmissionNotice | null;
-  /** From the click until the write's outcome, the evidence JSON upload included. */
+  /** From the click until the write's outcome, the evidence JSON upload included; the page is held as long. */
   readonly inFlight: boolean;
   /** Resolves `true` once the transaction is mined. */
   readonly submit: (draft: EvidenceDraft) => Promise<boolean>;
@@ -58,6 +58,7 @@ function errorText(error: unknown): string {
  */
 export function useEvidenceSubmission(context: CaseWriteContext, pageChainId: number, disputeId: bigint): EvidenceSubmission {
   const write = useWrite();
+  const holds = useWritesInFlight();
   const access = useWriteAccess(pageChainId);
   const uploader = useAtlasUpload();
   const refresh = useCaseRefresh(pageChainId, disputeId);
@@ -94,7 +95,7 @@ export function useEvidenceSubmission(context: CaseWriteContext, pageChainId: nu
       setInFlight(true);
       setNotice(null);
       try {
-        return await send(draft);
+        return await holds.holdUntilSettled(send(draft));
       } catch (error) {
         setNotice({ variant: "error", title: "Evidence not submitted", body: errorText(error) });
         return false;
@@ -103,7 +104,7 @@ export function useEvidenceSubmission(context: CaseWriteContext, pageChainId: nu
         setInFlight(false);
       }
     },
-    [send],
+    [send, holds],
   );
 
   const clear = useCallback(() => {

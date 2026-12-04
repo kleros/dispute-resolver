@@ -4,13 +4,14 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UploadResult } from "../../atlas";
 import { fakeUploader, TEST_UPLOAD_PATH } from "../../test/atlas";
+import { deferred } from "../../test/data";
 import { renderWithProviders } from "../../test/shell";
-import { createTestWallet, heldWriteController, installOfflineAppKitEnvironment, type FakeWriteController } from "../../test/wallet";
+import { createTestWallet, heldWriteController, installOfflineAppKitEnvironment, probeHolds, type HeldWriteController } from "../../test/wallet";
 import { useCreateDispute } from "./useCreateDispute";
 
 vi.mock("@dispute-resolver/core", async (importOriginal) => (await import("../../test/data/mockCoreReads")).mockCoreReads(importOriginal));
 
-const writes = vi.hoisted(() => ({ controller: null as FakeWriteController | null }));
+const writes = vi.hoisted(() => ({ controller: null as HeldWriteController | null }));
 
 vi.mock("../../wallet", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../wallet")>();
@@ -64,8 +65,10 @@ async function renderHarnesses(uploadJson: () => Promise<UploadResult>) {
   const mounts: Mounts = { first: null, second: null };
   const uploader = fakeUploader({ uploadJson });
   const wallet = createTestWallet({ chainId: 1 });
+  const { probe, held } = probeHolds();
   renderWithProviders(
     <>
+      {probe}
       <Harness
         onAction={(action) => {
           mounts.first = action;
@@ -82,7 +85,7 @@ async function renderHarnesses(uploadJson: () => Promise<UploadResult>) {
   await act(async () => {
     await wallet.connect();
   });
-  return { mounts, uploader };
+  return { mounts, uploader, held };
 }
 
 beforeEach(() => {
@@ -134,5 +137,29 @@ describe("useCreateDispute", () => {
       expect(writes.controller?.executions).toHaveLength(1);
     });
     expect(uploader.uploadJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("Create holds the page for its whole run, from the meta-evidence upload until its transaction settles", async () => {
+    const upload = deferred<UploadResult>();
+    const { mounts, held } = await renderHarnesses(() => upload.promise);
+    expect(held()).toBe(false);
+    act(() => {
+      void actionOf(mounts.first).create();
+    });
+    expect(held()).toBe(true);
+
+    upload.resolve({ ok: true, path: TEST_UPLOAD_PATH });
+    await waitFor(() => {
+      expect(writes.controller?.executions).toHaveLength(1);
+    });
+    expect(held()).toBe(true);
+
+    await act(async () => {
+      writes.controller?.release([{ phase: "rejected" }]);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(held()).toBe(false);
+    });
   });
 });
