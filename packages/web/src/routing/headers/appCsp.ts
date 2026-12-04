@@ -12,6 +12,9 @@ export const WALLET_ORIGINS: readonly string[] = Object.freeze([
   "wss://relay.walletconnect.com",
 ]);
 
+/** The gateway markdown images load from (`IPFS_GATEWAY` in `safe-content/imageGuard`); it ignores `REACT_APP_IPFS_GATEWAY`. */
+const IMAGE_GATEWAY = "https://cdn.kleros.link";
+
 /** A bare origin: a scheme the app can connect with, a host and an optional port, and nothing after them. */
 const BARE_ORIGIN = /^(?:https|wss):\/\/[^/?#\s;,']+$/;
 
@@ -37,7 +40,7 @@ function configuredEndpoints(env: Env): Endpoint[] {
     const url = env[name]?.trim() ?? "";
     if (url !== "") endpoints.push({ name, url });
   }
-  endpoints.push({ name: "REACT_APP_IPFS_GATEWAY", url: resolveGateway(env) });
+  endpoints.push({ name: "REACT_APP_IPFS_GATEWAY", url: resolveGateway(env) }, { name: "the markdown image gateway", url: IMAGE_GATEWAY });
   return endpoints;
 }
 
@@ -67,7 +70,7 @@ export function buildAppCsp(env: Env): string {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https: data:",
+    "img-src 'self' https: data: blob:",
     "font-src 'self'",
     `connect-src 'self' ${connectSources(env).join(" ")}`,
     "frame-src https:",

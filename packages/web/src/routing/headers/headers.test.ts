@@ -94,7 +94,7 @@ describe("the report-only policy", () => {
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' https: data:",
+        "img-src 'self' https: data: blob:",
         "font-src 'self'",
         `connect-src 'self' ${connectSources(KEYED_ENV).join(" ")}`,
         "frame-src https:",
@@ -106,7 +106,7 @@ describe("the report-only policy", () => {
     );
   });
 
-  it("connect-src lists the RPC, Atlas, meta-evidence, gateway and wallet origins, and only origins", () => {
+  it("connect-src lists the RPC, Atlas, meta-evidence, both gateway and wallet origins, and only origins", () => {
     const sources = connectSources(KEYED_ENV);
     expect(sources).toEqual(
       expect.arrayContaining([
@@ -116,6 +116,7 @@ describe("the report-only policy", () => {
         "https://atlas.example.org",
         "https://metaevidence.example.org",
         "https://cdn.example-ipfs.io",
+        "https://cdn.kleros.link",
         ...WALLET_ORIGINS,
       ]),
     );
