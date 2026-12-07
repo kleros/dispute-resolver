@@ -1,8 +1,10 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MARKDOWN_CORPUS } from "../test/safe-content";
 import type { LegacyRendering } from "../test/safe-content";
 import { SafeMarkdown } from "./SafeMarkdown";
+
+vi.mock("./imageGuard", async (importOriginal) => ({ ...(await importOriginal<typeof import("./imageGuard")>()), loadCheckedImage: vi.fn(() => new Promise(() => undefined)) }));
 
 /** react-markdown 4 wrote this for a refused link; SafeMarkdown renders the label without an anchor instead. */
 const LEGACY_REFUSED_HREF = "javascript:void(0)";
@@ -21,8 +23,8 @@ const LEGACY_UNDEFINED_REFERENCE_HREF = "";
 
 const DIFFERENCES: Readonly<Record<string, RecordedDifference>> = {
   images: {
-    reason: "images load only from absolute https URLs; any other image shows its alt text",
-    observed: { text: "httpimagejs", links: [], images: [{ alt: "https image", src: "https://example.com/a.png" }] },
+    reason: "an https image shows its alt text until the size check accepts it; any other image shows its alt text",
+    observed: { text: "httpsimagehttpimagejs", links: [], images: [] },
   },
   "entities-escapes": {
     reason: "CommonMark: `\\<` escapes the bracket, where remark-parse 5 kept the backslash",
