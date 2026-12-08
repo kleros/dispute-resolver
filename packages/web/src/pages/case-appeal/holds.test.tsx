@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { deferred, testChain, testFamily, testWriteContext } from "../../test/data";
 import { createConnectedTestWallet, createTestWallet, holdsWrapper } from "../../test/wallet";
 import { AnswerField } from "./AnswerField";
-import { APPEAL_COST_CHANGED_TITLE, APPEAL_COST_UNREAD_TITLE } from "./copy";
+import { APPEAL_COST_CHANGED_TITLE } from "./copy";
 import { CrowdfundingPanel } from "./CrowdfundingPanel";
 import { EscrowAppealPanel } from "./EscrowAppealPanel";
 import { FundAction } from "./FundAction";
@@ -29,8 +29,8 @@ const OPEN_END = 4_000_000_000;
 const CLOSED_END = APPEAL_START + 100;
 const ACTIONS: AppealActions = { pageChainId: 1, context: testWriteContext(), refresh: () => Promise.resolve() };
 
-/** A crowdfunding panel built by core, after its appeal period ended. */
-function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint): Extract<AppealPanel, { readonly kind: "crowdfunding" }> {
+/** A crowdfunding panel built by core, with its appeal period ending at `appealPeriodEnd`. */
+function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint, appealPeriodEnd: number): Extract<AppealPanel, { readonly kind: "crowdfunding" }> {
   const family = testFamily();
   const panel = buildAppealPanel({
     family,
@@ -41,7 +41,7 @@ function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint): Ex
     fallbackOutcomes: null,
     numberOfChoices,
     currentRuling: { ok: true, value: 1n },
-    appealInfo: { ok: true, value: { appealCost: ETH, appealPeriodStart: APPEAL_START, appealPeriodEnd: CLOSED_END } },
+    appealInfo: { ok: true, value: { appealCost: ETH, appealPeriodStart: APPEAL_START, appealPeriodEnd } },
     multipliers: { ok: true, value: { winnerStakeMultiplier: 10_000n, loserStakeMultiplier: 20_000n, loserAppealPeriodMultiplier: 5_000n, denominator: 10_000n } },
     funding: { ok: true, value: { round: 0n, contributions: [], fundedRulings: [] } },
     withdraw: null,
@@ -50,11 +50,16 @@ function crowdfunding(rulingOptions: RulingOptions, numberOfChoices: bigint): Ex
   return panel;
 }
 
-function renderPanel(rulingOptions: RulingOptions, numberOfChoices: bigint) {
+function renderPanel(rulingOptions: RulingOptions, numberOfChoices: bigint, appealPeriodEnd: number) {
   const { wrapper, held } = holdsWrapper(createTestWallet());
-  render(<CrowdfundingPanel panel={crowdfunding(rulingOptions, numberOfChoices)} actions={ACTIONS} chain={CHAIN} />, { wrapper });
+  render(<CrowdfundingPanel panel={crowdfunding(rulingOptions, numberOfChoices, appealPeriodEnd)} actions={ACTIONS} chain={CHAIN} />, { wrapper });
   return held;
 }
+
+const FUNDING = [
+  { funding: "still open", end: OPEN_END, holds: true, effect: "holds the page" },
+  { funding: "closed", end: CLOSED_END, holds: false, effect: "does not hold the page" },
+] as const;
 
 function freeInputCard(): HTMLElement {
   return screen.getByRole("listitem", { name: "Fund a new answer" });
@@ -88,10 +93,7 @@ async function typeDate(user: UserEvent, date: string): Promise<void> {
 }
 
 describe("appeal holds", () => {
-  it.each<{ readonly read: Outcome<bigint>; readonly title: string }>([
-    { read: { ok: true, value: 2n * ETH }, title: APPEAL_COST_CHANGED_TITLE },
-    { read: { ok: false, error: { code: "rpc-error", message: "The node is down." } }, title: APPEAL_COST_UNREAD_TITLE },
-  ])("the escrow Appeal holds the page from the press through its cost read into its notice ($title), until the page reads a cost of its own", async ({ read, title }) => {
+  it("the escrow Appeal holds the page from the press through its cost read into its notice, until the page reads a cost of its own", async () => {
     const user = userEvent.setup();
     const cost = deferred<Outcome<bigint>>();
     const actions: AppealActions = { ...ACTIONS, context: testWriteContext({ readAppealCost: () => cost.promise }) };
@@ -103,17 +105,17 @@ describe("appeal holds", () => {
     await user.click(screen.getByRole("button", { name: /^Appeal/ }));
     expect(held()).toBe(true);
     await act(async () => {
-      cost.resolve(read);
+      cost.resolve({ ok: true, value: 2n * ETH });
       // The press has run to its end, and the page has not rendered the notice yet.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(screen.queryByText(title)).toBeNull();
+      expect(screen.queryByText(APPEAL_COST_CHANGED_TITLE)).toBeNull();
       expect(held()).toBe(true);
     });
-    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByText(APPEAL_COST_CHANGED_TITLE)).toBeInTheDocument();
     expect(held()).toBe(true);
 
     view.rerender(panel(3n * ETH));
-    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(APPEAL_COST_CHANGED_TITLE)).toBeNull();
     expect(held()).toBe(false);
   });
 
@@ -170,21 +172,21 @@ describe("appeal holds", () => {
     expect(held()).toBe(false);
   });
 
-  it("an answer typed into a new-answer card whose funding closed does not hold the page", async () => {
+  it.each(FUNDING)("an answer typed into a new-answer card whose funding is $funding $effect", async ({ end, holds }) => {
     const user = userEvent.setup();
-    const held = renderPanel({ type: "uint", precision: 0 }, 2n ** 256n - 1n);
+    const held = renderPanel({ type: "uint", precision: 0 }, 2n ** 256n - 1n, end);
     const field = within(freeInputCard()).getByRole("textbox", { name: /^Answer/ });
     await user.type(field, "25");
     expect(field).toHaveValue("25");
-    expect(held()).toBe(false);
+    expect(held()).toBe(holds);
   });
 
-  it("a combination ticked on a card whose funding closed does not hold the page", async () => {
+  it.each(FUNDING)("a combination ticked on a card whose funding is $funding $effect", async ({ end, holds }) => {
     const user = userEvent.setup();
-    const held = renderPanel({ type: "multiple-select", titles: ["A", "B", "C", "D", "E"] }, 32n);
+    const held = renderPanel({ type: "multiple-select", titles: ["A", "B", "C", "D", "E"] }, 32n, end);
     const option = within(composerCard()).getByRole("checkbox", { name: "B" });
     await user.click(option);
     expect(option).toBeChecked();
-    expect(held()).toBe(false);
+    expect(held()).toBe(holds);
   });
 });

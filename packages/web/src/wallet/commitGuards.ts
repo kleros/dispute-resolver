@@ -18,10 +18,7 @@ const ToastsListedContext = createContext<() => boolean>(() => false);
 /** The shell's toast list, read at the instant of the call: a toast showing, closing or waiting for room counts. */
 export const ToastsListedProvider = ToastsListedContext.Provider;
 
-/**
- * wagmi's own status, not `useWallet`'s, which shows a connection the user starts as disconnected. The modal is
- * AppKit's, closed while AppKit is not loaded.
- */
+/** wagmi's own status, not `useWallet`'s, which shows a connection the user starts as disconnected. */
 function walletBusy(setup: WalletSetup): boolean {
   const { status } = getAccount(setup.wagmiConfig);
   if (status === "connecting" || status === "reconnecting" || isSwitchingChain(setup.wagmiConfig)) return true;

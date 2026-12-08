@@ -4,7 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { TEST_ROLE_LIMITS, TEST_UPLOAD_PATH, TestAtlasProvider, fakeUploader, testPdf, type FakeUploader } from "../test/atlas";
 import { TestDataProvider } from "../test/data";
-import { TestWalletProvider, createTestWallet, type TestWallet } from "../test/wallet";
+import { TestWalletProvider, createConnectedTestWallet, createTestWallet, holdsWrapper, type TestWallet } from "../test/wallet";
 import { AtlasFileField } from "./AtlasFileField";
 import { failure } from "./failures";
 import type { AtlasFileFieldProps, UploadResult, UploadedFile } from "./types";
@@ -96,6 +96,13 @@ function choose(input: HTMLInputElement, file: File) {
   fireEvent.change(input, { target: { files: [file] } });
 }
 
+/** The field's file input as rendered now: the dropzone remounts after a failed upload. */
+function fileInput(container: HTMLElement): HTMLInputElement {
+  const current = container.querySelector<HTMLInputElement>('input[type="file"]');
+  if (current === null) throw new Error("The field has no file input.");
+  return current;
+}
+
 describe("AtlasFileField", () => {
   it("names the accepted formats and the size limit, and offers the role's types to the file picker", async () => {
     const { input, uploader } = await renderField();
@@ -166,11 +173,7 @@ describe("AtlasFileField", () => {
     const upload = vi.fn(() => Promise.resolve(results.shift() ?? failure.uploadFailed("network")));
     const { container } = await renderField({ uploader: fakeUploader({ isSignedIn: false, upload }) });
     const picker = () => screen.getByRole("button", { name: "Primary document" });
-    const input = () => {
-      const current = container.querySelector<HTMLInputElement>('input[type="file"]');
-      if (current === null) throw new Error("The field has no file input.");
-      return current;
-    };
+    const input = () => fileInput(container);
 
     choose(input(), testPdf());
     await screen.findByText(failure.uploadFailed("network").message);
@@ -389,5 +392,25 @@ describe("AtlasFileField", () => {
 
     expect(await screen.findByText(result.message)).toBeInTheDocument();
     expect(dropzone(container).className).not.toContain(SHAKE);
+  });
+
+  it("a field showing its upload's failure holds the page until a later file uploads", async () => {
+    const results: UploadResult[] = [failure.uploadFailed("network"), { ok: true, path: TEST_UPLOAD_PATH }];
+    const uploader = fakeUploader({ upload: () => Promise.resolve(results.shift() ?? failure.uploadFailed("network")) });
+    const { wrapper, held } = holdsWrapper(await createConnectedTestWallet());
+    const { container } = render(
+      <TestAtlasProvider uploader={uploader}>
+        <Harness />
+      </TestAtlasProvider>,
+      { wrapper },
+    );
+
+    choose(fileInput(container), testPdf());
+    await screen.findByText(failure.uploadFailed("network").message);
+    expect(held()).toBe(true);
+
+    choose(fileInput(container), testPdf());
+    await screen.findByText("Uploaded brief.pdf.");
+    expect(held()).toBe(false);
   });
 });

@@ -17,7 +17,6 @@ export function readReloadTarget(chainId: number, disputeId: bigint): DisputeRec
   }
 }
 
-/** Whether the record is stored. */
 export function storeReloadTarget(chainId: number, disputeId: bigint, record: DisputeRecord): boolean {
   try {
     window.sessionStorage.setItem(storageKey(chainId, disputeId), JSON.stringify({ lastPeriodChange: record.lastPeriodChange, ruled: record.ruled }));

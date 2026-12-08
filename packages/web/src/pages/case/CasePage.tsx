@@ -72,7 +72,7 @@ function shownDispute(data: CaseData): ShownDispute | null {
  * The URL ID is parsed only with core's `parseDisputeId`; one that does not parse is the not-found state with no read.
  * The layout route keys the page by its chain, so a chain change loads the same ID on the new chain without a reload.
  */
-export function CasePage({ reload }: { readonly reload?: () => void }) {
+export function CasePage() {
   const { chainId, chain, capabilities } = usePageChain();
   const urlId = useParams().id;
   const parsedId = urlId === undefined ? null : parseDisputeId(urlId);
@@ -99,7 +99,7 @@ export function CasePage({ reload }: { readonly reload?: () => void }) {
       ) : (
         <DisputeState dispute={data} chain={chain} retries={retries} />
       )}
-      <ReloadOnReturn shown={shownDispute(data)} reload={reload} />
+      <ReloadOnReturn shown={shownDispute(data)} />
     </div>
   );
 }

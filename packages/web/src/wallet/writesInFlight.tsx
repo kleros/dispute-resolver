@@ -6,11 +6,10 @@ export interface WritesInFlight {
   find(key: string): Promise<WriteOutcome> | undefined;
   has(key: string): boolean;
   hold(key: string, write: Promise<WriteOutcome>): void;
-  /** Holds the page against an automatic reload until the returned function is called; calling it again does nothing. */
+  /** Holds the page against an automatic reload until the returned function is called. */
   begin(): () => void;
   /** Holds the page until `work` settles; returns `work`. */
   holdUntilSettled<T>(work: Promise<T>): Promise<T>;
-  /** Something holds the page. */
   isHeld(): boolean;
   /** Moves at every start and every end of a page hold. */
   generation(): number;
@@ -36,10 +35,7 @@ function createWritesInFlight(): WritesInFlight {
   const begin = () => {
     holds += 1;
     generation += 1;
-    let ended = false;
     return () => {
-      if (ended) return;
-      ended = true;
       holds -= 1;
       generation += 1;
     };

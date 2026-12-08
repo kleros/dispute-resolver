@@ -40,13 +40,34 @@ async function closeModal(user: UserEvent, modal: HTMLElement): Promise<void> {
   });
 }
 
+function chooseFile(modal: HTMLElement): void {
+  const input = modal.querySelector<HTMLInputElement>('input[type="file"]');
+  if (input === null) throw new Error("The modal has no file input.");
+  fireEvent.change(input, { target: { files: [testPdf("contract.pdf")] } });
+}
+
 describe("evidence holds", () => {
+  it("the open modal holds the page with nothing typed, and a typed description holds it after the modal closes", async () => {
+    const { held, user } = await renderSection();
+    const modal = await openModal(user);
+    expect(held()).toBe(true);
+    await user.type(within(modal).getByLabelText("Evidence Description"), "The signed contract.");
+    await closeModal(user, modal);
+    expect(held()).toBe(true);
+  });
+
+  it("an attachment upload still running holds the page after the modal closed during it", async () => {
+    const { held, user } = await renderSection(fakeUploader({ upload: () => new Promise<UploadResult>(() => undefined) }));
+    const modal = await openModal(user);
+    chooseFile(modal);
+    await closeModal(user, modal);
+    expect(held()).toBe(true);
+  });
+
   it("a draft with only an attachment holds the page after the modal closes", async () => {
     const { held, user } = await renderSection();
     const modal = await openModal(user);
-    const input = modal.querySelector<HTMLInputElement>('input[type="file"]');
-    if (input === null) throw new Error("The modal has no file input.");
-    fireEvent.change(input, { target: { files: [testPdf("contract.pdf")] } });
+    chooseFile(modal);
     expect(await within(modal).findByText("Uploaded contract.pdf.")).toBeInTheDocument();
     await closeModal(user, modal);
     expect(held()).toBe(true);

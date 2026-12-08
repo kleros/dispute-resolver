@@ -110,12 +110,8 @@ export interface AppealHold {
 
 export type FoundLookup = Extract<DisputeLookup, { status: "found" }>;
 
-/** `useCase`'s dispute: what the sections show, and the record the details were read with (`null` while they are not read). */
-interface CaseDisputeData extends CaseDispute {
-  readonly detailsRecord: ArbitratorDispute | null;
-}
-
-export type CaseData = { readonly status: "no-id"; readonly chainId: number } | CaseDisputeData;
+/** `useCase`'s dispute also carries the record its details were read with (`null` while they are not read). */
+export type CaseData = { readonly status: "no-id"; readonly chainId: number } | (CaseDispute & { readonly detailsRecord: ArbitratorDispute | null });
 
 export interface CaseSectionProps {
   readonly dispute: CaseDispute;

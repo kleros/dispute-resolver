@@ -12,15 +12,7 @@ export interface ShownDispute {
   readonly details: ArbitratorDispute | null;
 }
 
-function reloadDocument(): void {
-  window.location.reload();
-}
-
-function pageVisible(): boolean {
-  return !document.hidden;
-}
-
-function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
+function useReloadCheck(shown: ShownDispute | null) {
   const lookupNow = useLookupNow();
   const readGuards = useCommitGuards();
   const current = useRef<ShownDispute | null>(null);
@@ -37,7 +29,7 @@ function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
   const commit = useCallback(
     (checked: ShownDispute, answer: ArbitratorDispute, generation: number) => {
       const guards = readGuards();
-      if (!pageVisible() || !guards.clear || guards.generation !== generation) return;
+      if (document.hidden || !guards.clear || guards.generation !== generation) return;
       const page = current.current;
       if (page?.chainId !== checked.chainId || page.disputeId !== checked.disputeId) return;
       // It compares with the records as last rendered, so a read that lands within one task before the answer can
@@ -46,9 +38,9 @@ function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
       const target = readReloadTarget(page.chainId, page.disputeId);
       if (target !== null && !isNewer(answer, target)) return;
       if (!storeReloadTarget(page.chainId, page.disputeId, answer)) return;
-      reload();
+      window.location.reload();
     },
-    [readGuards, reload],
+    [readGuards],
   );
 
   const check = useCallback(() => {
@@ -74,11 +66,15 @@ function useReloadCheck(shown: ShownDispute | null, reload: () => void) {
   return check;
 }
 
-/** Apart from the check, so another trigger can call the same check. */
-function useReturnTriggers(check: () => void): void {
+interface ReloadOnReturnProps {
+  readonly shown: ShownDispute | null;
+}
+
+export function ReloadOnReturn({ shown }: ReloadOnReturnProps) {
+  const check = useReloadCheck(shown);
   useEffect(() => {
     const onReturn = () => {
-      if (pageVisible()) check();
+      if (!document.hidden) check();
     };
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("online", onReturn);
@@ -87,16 +83,5 @@ function useReturnTriggers(check: () => void): void {
       window.removeEventListener("online", onReturn);
     };
   }, [check]);
-}
-
-interface ReloadOnReturnProps {
-  readonly shown: ShownDispute | null;
-  /** The browser's reload by default; jsdom's cannot be replaced, so tests pass their own. */
-  readonly reload?: () => void;
-}
-
-export function ReloadOnReturn({ shown, reload = reloadDocument }: ReloadOnReturnProps) {
-  const check = useReloadCheck(shown, reload);
-  useReturnTriggers(check);
   return null;
 }

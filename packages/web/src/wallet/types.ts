@@ -13,7 +13,6 @@ export interface WalletModal {
    * stays read-only.
    */
   hasEmbeddedWallet(): Promise<boolean>;
-  /** AppKit's modal is open, read at the call. */
   isOpen(): boolean;
 }
 

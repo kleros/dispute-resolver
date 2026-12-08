@@ -25,7 +25,6 @@ function inFlightStore(config: Config): InFlightStore {
   return created;
 }
 
-/** A switch request of the app waits in the wallet. */
 export function isSwitchingChain(config: Config): boolean {
   return (inFlightStores.get(config)?.current ?? null) !== null;
 }

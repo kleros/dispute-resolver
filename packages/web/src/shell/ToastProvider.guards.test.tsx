@@ -43,23 +43,17 @@ afterEach(() => {
 });
 
 describe("ToastProvider for the page-wide guards", () => {
-  it("a toast refuses a commit from the call that shows it, before the page renders it", () => {
+  it("a toast refuses a commit from the call that shows it, before the page renders it, while it closes after a dismissal, and again from the update that shows it again", () => {
     const { toaster, clear } = renderToasts();
     expect(clear()).toBe(true);
+    let id = -1;
     act(() => {
-      toaster().show(FAILED);
+      id = toaster().show(FAILED);
       expect(toastsShown()).toBe(0);
       expect(clear()).toBe(false);
     });
     expect(toastsShown()).toBe(1);
-  });
 
-  it("a dismissed toast refuses a commit while it closes, and the page is free once it is gone", () => {
-    const { toaster, clear } = renderToasts();
-    let id = -1;
-    act(() => {
-      id = toaster().show(FAILED);
-    });
     act(() => {
       toaster().dismiss(id);
     });
@@ -68,19 +62,7 @@ describe("ToastProvider for the page-wide guards", () => {
     advance(1);
     expect(toastsShown()).toBe(0);
     expect(clear()).toBe(true);
-  });
 
-  it("an update that shows a removed toast again refuses a commit again", () => {
-    const { toaster, clear } = renderToasts();
-    let id = -1;
-    act(() => {
-      id = toaster().show(FAILED);
-    });
-    act(() => {
-      toaster().dismiss(id);
-    });
-    advance(CLOSE_MS);
-    expect(clear()).toBe(true);
     act(() => {
       toaster().update(id, FAILED);
       expect(clear()).toBe(false);

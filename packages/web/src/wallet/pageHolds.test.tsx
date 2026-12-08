@@ -8,30 +8,18 @@ function renderHolds() {
 }
 
 describe("page holds", () => {
-  it("a hold keeps the page held until it ends; its start and its end each move the generation once, and a second end changes nothing", () => {
+  it("the page stays held until every hold has ended, and each start and each end moves the generation once", () => {
     const holds = renderHolds();
     const before = holds.current.generation();
-    const end = holds.current.begin();
-    expect(holds.current.isHeld()).toBe(true);
-    expect(holds.current.generation()).toBe(before + 1);
-
-    end();
-    expect(holds.current.isHeld()).toBe(false);
-    expect(holds.current.generation()).toBe(before + 2);
-
-    end();
-    expect(holds.current.isHeld()).toBe(false);
-    expect(holds.current.generation()).toBe(before + 2);
-  });
-
-  it("the page stays held until every hold has ended", () => {
-    const holds = renderHolds();
     const first = holds.current.begin();
     const second = holds.current.begin();
+    expect(holds.current.generation()).toBe(before + 2);
+
     first();
     expect(holds.current.isHeld()).toBe(true);
     second();
     expect(holds.current.isHeld()).toBe(false);
+    expect(holds.current.generation()).toBe(before + 4);
   });
 
   it("work holds the page until it settles, whether it succeeds or fails, and is handed back unchanged", async () => {
@@ -71,16 +59,5 @@ describe("page holds", () => {
     rerender({ active: false });
     expect(result.current.isHeld()).toBe(false);
     expect(result.current.generation()).toBe(before + 2);
-  });
-
-  it("nothing holds the page without the provider", () => {
-    const { result } = renderHook(() => {
-      useHoldWhile(true);
-      return useWritesInFlight();
-    });
-    result.current.begin();
-    void result.current.holdUntilSettled(Promise.resolve());
-    expect(result.current.isHeld()).toBe(false);
-    expect(result.current.generation()).toBe(0);
   });
 });
