@@ -18,14 +18,14 @@ async function renderSection(uploader: FakeUploader = fakeUploader()) {
     write: sectionReady(testWriteContext()),
   });
   const { probe, held } = probeHolds();
-  renderWithProviders(
+  const view = renderWithProviders(
     <>
       {probe}
       <EvidenceSection dispute={dispute} chain={testChain(1)} />
     </>,
     { wallet: await createConnectedTestWallet(), uploader },
   );
-  return { held, user: userEvent.setup() };
+  return { held, user: userEvent.setup(), view };
 }
 
 async function openModal(user: UserEvent): Promise<HTMLElement> {
@@ -47,11 +47,14 @@ function chooseFile(modal: HTMLElement): void {
 }
 
 describe("evidence holds", () => {
-  it("the open modal holds the page with nothing typed, and a typed description holds it after the modal closes", async () => {
+  it.each([
+    { field: "title", label: "Evidence Title" },
+    { field: "description", label: "Evidence Description" },
+  ])("the open modal holds the page with nothing typed, and a typed $field holds it after the modal closes", async ({ label }) => {
     const { held, user } = await renderSection();
     const modal = await openModal(user);
     expect(held()).toBe(true);
-    await user.type(within(modal).getByLabelText("Evidence Description"), "The signed contract.");
+    await user.type(within(modal).getByLabelText(label), "The signed contract.");
     await closeModal(user, modal);
     expect(held()).toBe(true);
   });
@@ -95,5 +98,14 @@ describe("evidence holds", () => {
     expect(screen.queryByText("The upload failed.")).toBeNull();
     await closeModal(user, modal);
     expect(held()).toBe(false);
+  });
+
+  it("the evidence.json upload holds the page after the section unmounts during it", async () => {
+    const upload = deferred<UploadResult>();
+    const { held, user, view } = await renderSection(fakeUploader({ uploadJson: () => upload.promise }));
+    const modal = await openModal(user);
+    await user.click(within(modal).getByRole("button", { name: /^(Submit|Awaiting Confirmation)$/ }));
+    view.rerender(null);
+    expect(held()).toBe(true);
   });
 });

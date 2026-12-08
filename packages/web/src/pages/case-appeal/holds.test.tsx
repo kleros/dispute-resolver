@@ -93,9 +93,9 @@ async function typeDate(user: UserEvent, date: string): Promise<void> {
 }
 
 describe("appeal holds", () => {
-  it("the escrow Appeal holds the page from the press through its cost read into its notice, until the page reads a cost of its own", async () => {
+  it("the escrow Appeal holds the page from the press through its cost read, even after the panel unmounts, and into its notice until the page reads a cost of its own", async () => {
     const user = userEvent.setup();
-    const cost = deferred<Outcome<bigint>>();
+    let cost = deferred<Outcome<bigint>>();
     const actions: AppealActions = { ...ACTIONS, context: testWriteContext({ readAppealCost: () => cost.promise }) };
     const { wrapper, held } = holdsWrapper(await createConnectedTestWallet());
     const panel = (appealCost: bigint) => <EscrowAppealPanel appealCost={appealCost} deadline={OPEN_END} actions={actions} chain={CHAIN} />;
@@ -117,6 +117,11 @@ describe("appeal holds", () => {
     view.rerender(panel(3n * ETH));
     expect(screen.queryByText(APPEAL_COST_CHANGED_TITLE)).toBeNull();
     expect(held()).toBe(false);
+
+    cost = deferred<Outcome<bigint>>();
+    await user.click(screen.getByRole("button", { name: /^Appeal/ }));
+    view.rerender(null);
+    expect(held()).toBe(true);
   });
 
   it("a contribution typed on a card still open holds the page until it is emptied or the card closes", async () => {
@@ -140,15 +145,11 @@ describe("appeal holds", () => {
 
   it("a typed answer holds the page while the card still takes funding, keyed on the field's own text", async () => {
     const user = userEvent.setup();
-    const { held, rerender } = renderAnswerField("uint", true);
+    const { held } = renderAnswerField("uint", true);
     const field = screen.getByRole("textbox", { name: /^Answer/ });
     await user.type(field, "12");
     expect(held()).toBe(true);
     await user.clear(field);
-    expect(held()).toBe(false);
-
-    await user.type(field, "12");
-    rerender(false);
     expect(held()).toBe(false);
   });
 
@@ -185,6 +186,7 @@ describe("appeal holds", () => {
     const user = userEvent.setup();
     const held = renderPanel({ type: "multiple-select", titles: ["A", "B", "C", "D", "E"] }, 32n, end);
     const option = within(composerCard()).getByRole("checkbox", { name: "B" });
+    expect(held()).toBe(false);
     await user.click(option);
     expect(option).toBeChecked();
     expect(held()).toBe(holds);

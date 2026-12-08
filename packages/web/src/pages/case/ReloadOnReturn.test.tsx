@@ -1,5 +1,5 @@
 import * as core from "@dispute-resolver/core";
-import type { ArbitratorDispute, DisputeLookup, Hex, Period, WithdrawState } from "@dispute-resolver/core";
+import type { DisputeLookup, Hex, Period, WithdrawState } from "@dispute-resolver/core";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { writeContract } from "@wagmi/core";
@@ -24,6 +24,7 @@ import { renderWithProviders } from "../../test/shell";
 import { TEST_TX_HASH, TEST_WALLET_ADDRESS, createConnectedTestWallet, createTestWallet, installOfflineAppKitEnvironment, testReceipt, type TestWallet } from "../../test/wallet";
 import { useWritesInFlight } from "../../wallet";
 import { CasePage } from "./index";
+import { ReloadOnReturn } from "./ReloadOnReturn";
 
 vi.mock("@dispute-resolver/core", async (importOriginal) => (await import("../../test/data/mockCoreReads")).mockCoreReads(importOriginal));
 
@@ -44,8 +45,8 @@ function record(period: Period, disputeId?: bigint): FoundLookup {
 }
 
 /** The same dispute with its period changed `seconds` later. */
-function moved(from: FoundLookup, seconds = 600, changes: Partial<ArbitratorDispute> = {}): FoundLookup {
-  return { ...from, dispute: { ...from.dispute, lastPeriodChange: from.dispute.lastPeriodChange + seconds, ...changes } };
+function moved(from: FoundLookup, seconds = 600): FoundLookup {
+  return { ...from, dispute: { ...from.dispute, lastPeriodChange: from.dispute.lastPeriodChange + seconds } };
 }
 
 interface Program {
@@ -291,7 +292,7 @@ describe("reload on return: when it fires", () => {
   it.each<Trigger>(["visibilitychange", "online"])("a return through %s after the dispute moved reloads the page once", async (trigger) => {
     const current = await showCase();
 
-    await returnTo(moved(current, 600, { period: 1 }), trigger);
+    await returnTo(moved(current), trigger);
 
     expectReloadedOnce();
     expect(checks.map((check) => check.disputeId)).toEqual([1n]);
@@ -301,7 +302,6 @@ describe("reload on return: when it fires", () => {
   it("a return answering the lookup's record reloads the page while its details were read with an older one", async () => {
     chain.detailsFor = record(0);
     const shown = await showCase({ lookups: [moved(record(0))] });
-    await readAgain("details");
 
     await returnTo(shown);
 
@@ -365,7 +365,7 @@ describe("reload on return: when it does not fire", () => {
     expectReloadedOnce();
   });
 
-  it("reloads once per record: a page reloaded for a record that still shows the older one does not reload for it again, only for a newer one", async () => {
+  it("reloads once per record: a page reloaded for a record that still shows the older one does not reload for it again, only for a newer one, an executed ruling included", async () => {
     const current = await showCase();
     const next = moved(current);
     await returnTo(next);
@@ -379,7 +379,14 @@ describe("reload on return: when it does not fire", () => {
     await returnTo(next);
     expect(reload).not.toHaveBeenCalled();
 
-    await returnTo(moved(next));
+    const newer = moved(next);
+    await returnTo(newer);
+    expectReloadedOnce();
+
+    reload.mockClear();
+    const ruled = { ...newer, dispute: { ...newer.dispute, ruled: true } };
+    await returnTo(ruled);
+    await returnTo(ruled);
     expectReloadedOnce();
   });
 });
@@ -519,6 +526,27 @@ describe("reload on return: the commit", () => {
     restore();
     await returnTo(next);
     expectReloadedOnce();
+  });
+
+  it("the reload is called in the step that handles the answer, before anything queued after the answer can run", async () => {
+    const next = moved(await showCase());
+    await comeBack();
+
+    await act(async () => {
+      latestCheck().answer.resolve(next);
+      // Queued behind the step that handles the answer: a reload deferred from that step would come after this check.
+      await Promise.resolve();
+      expectReloadedOnce();
+    });
+  });
+
+  it("a return looks the shown dispute up on its own chain", async () => {
+    programReads();
+    renderWithProviders(<ReloadOnReturn shown={{ chainId: 100, disputeId: 1n, lookup: record(0).dispute, details: null }} />);
+
+    await comeBack();
+
+    expect(vi.mocked(core.lookupDispute)).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chainId: 100 }), 1n);
   });
 
   it("a visibilitychange and an online event while one check runs start one lookup, nothing is queued, and the first return after it settled starts another", async () => {

@@ -5,7 +5,6 @@ import { TestDataProvider } from "../test/data";
 import { TestWalletProvider, createConnectedTestWallet, createTestWallet, declineNextSwitch, setWalletStatus, walletWrapper, type TestWallet } from "../test/wallet";
 import { useCommitGuards } from "./commitGuards";
 import { useNetworkSwitch } from "./switchChain";
-import { WritesInFlightProvider } from "./writesInFlight";
 
 describe("useCommitGuards", () => {
   it("reads the wallet setup that is current at the call, not the one at the render", () => {
@@ -20,9 +19,7 @@ describe("useCommitGuards", () => {
     const tree = (wallet: TestWallet) => (
       <TestDataProvider>
         <TestWalletProvider wallet={wallet}>
-          <WritesInFlightProvider>
-            <Probe />
-          </WritesInFlightProvider>
+          <Probe />
         </TestWalletProvider>
       </TestDataProvider>
     );
