@@ -2,7 +2,7 @@ import { buildEscrowAppealCall, type ChainConfig } from "@dispute-resolver/core"
 import { Button } from "@kleros/ui-components-library";
 import { useState } from "react";
 import { LABEL, Notice, Timestamp, formatAmount, useNowSeconds } from "../../ui";
-import { useWrite, useWriteAccess } from "../../wallet";
+import { useHoldWhile, useWrite, useWriteAccess, useWritesInFlight } from "../../wallet";
 import {
   APPEAL_COST_CHANGED_TITLE,
   APPEAL_COST_CHECKING,
@@ -64,6 +64,7 @@ function AppealPeriodEnd({ deadline }: { readonly deadline: number }) {
  */
 export function EscrowAppealPanel({ appealCost, deadline, actions, chain }: EscrowAppealPanelProps) {
   const write = useWrite();
+  const holds = useWritesInFlight();
   const needsWallet = useWriteAccess(actions.pageChainId).status === "needs-wallet";
   const { context } = actions;
   const [pageCost, setPageCost] = useState(appealCost);
@@ -76,6 +77,8 @@ export function EscrowAppealPanel({ appealCost, deadline, actions, chain }: Escr
     setCheck(IDLE);
   }
   const shownCost = readCost ?? appealCost;
+  // From the cost check on, not only while a notice shows: the press's own hold ends before the render that shows it.
+  useHoldWhile(check.phase !== "idle");
   const busy = check.phase === "checking" || write.status.phase === "checking" || write.status.phase === "pending" || write.status.phase === "submitted";
 
   const appeal = async () => {
@@ -110,7 +113,7 @@ export function EscrowAppealPanel({ appealCost, deadline, actions, chain }: Escr
         isLoading={busy}
         isDisabled={busy || context === null || needsWallet}
         onPress={() => {
-          void appeal();
+          void holds.holdUntilSettled(appeal());
         }}
       />
       {needsWallet ? <p className={BODY_TEXT_CLASS}>{APPEAL_NEEDS_WALLET}</p> : null}

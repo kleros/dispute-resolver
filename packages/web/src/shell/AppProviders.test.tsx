@@ -115,6 +115,15 @@ function WritesInFlightProbe({ onRegistry }: { readonly onRegistry: (writes: Wri
   return null;
 }
 
+/** Shows a toast whose control hands out the registry it sees. */
+function ToastedWritesInFlightProbe({ onRegistry }: { readonly onRegistry: (writes: WritesInFlight) => void }) {
+  const toast = useToast();
+  useEffect(() => {
+    toast.show({ variant: "sync", title: "Probe", autoHideMs: null, action: <WritesInFlightProbe onRegistry={onRegistry} /> });
+  }, [toast, onRegistry]);
+  return null;
+}
+
 function renderApp(dataProvider: ConfiguredProvider, children: ReactNode, pageScroll: PageScroll = "document") {
   return render(
     <AppProviders
@@ -174,18 +183,26 @@ describe("AppProviders", () => {
     expect(within(region).getByText("Confirm funding “Yes” with 1 ETH in your wallet.")).toBeInTheDocument();
   });
 
-  it("provides the writes-in-flight registry to the routes", () => {
-    const seen: { registry: WritesInFlight | null } = { registry: null };
+  it("provides the writes-in-flight registry to the routes, and the same one to the controls in their toasts", () => {
+    const seen: { registry: WritesInFlight | null; inToast: WritesInFlight | null } = { registry: null, inToast: null };
     renderApp(
       DataProbe,
-      <WritesInFlightProbe
-        onRegistry={(writes) => {
-          seen.registry = writes;
-        }}
-      />,
+      <>
+        <WritesInFlightProbe
+          onRegistry={(writes) => {
+            seen.registry = writes;
+          }}
+        />
+        <ToastedWritesInFlightProbe
+          onRegistry={(writes) => {
+            seen.inToast = writes;
+          }}
+        />
+      </>,
     );
     seen.registry?.hold("probe", NEVER_SETTLES);
     expect(seen.registry?.find("probe")).toBe(NEVER_SETTLES);
+    expect(seen.inToast).toBe(seen.registry);
   });
 
   it("where the page scroller scrolls the page, the routes render inside it", () => {

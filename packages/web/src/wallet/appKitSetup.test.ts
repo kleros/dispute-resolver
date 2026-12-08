@@ -5,6 +5,7 @@ import { createAppKitSetup } from "./appKitSetup";
 const appKit = vi.hoisted(() => {
   let themeMode: "dark" | "light" = "light";
   return {
+    open: false,
     getThemeMode: () => themeMode,
     setThemeMode: vi.fn((mode: "dark" | "light") => {
       themeMode = mode;
@@ -23,6 +24,7 @@ vi.mock("@reown/appkit", () => ({
       setThemeMode: appKit.setThemeMode,
       ready: () => Promise.resolve(),
       getConnectors: () => [],
+      getState: () => ({ open: appKit.open }),
     };
   },
 }));
@@ -36,6 +38,7 @@ vi.mock("@reown/appkit-adapter-wagmi", () => ({
 afterEach(() => {
   document.documentElement.classList.remove("dark");
   appKit.setThemeMode.mockClear();
+  appKit.open = false;
 });
 
 describe("createAppKitSetup", () => {
@@ -50,5 +53,13 @@ describe("createAppKitSetup", () => {
       expect(appKit.setThemeMode).toHaveBeenLastCalledWith("light");
     });
     expect(appKit.setThemeMode.mock.calls).toEqual([["dark"], ["light"]]);
+  });
+
+  it("the wallet modal reports the open state AppKit has at each call", () => {
+    const { modal } = createAppKitSetup(buildAppConfig({ REACT_APP_WALLETCONNECT_PROJECT_ID: "modal-test" }, { host: "localhost", origin: "http://localhost" }), "modal-test");
+    appKit.open = true;
+    expect(modal.isOpen()).toBe(true);
+    appKit.open = false;
+    expect(modal.isOpen()).toBe(false);
   });
 });

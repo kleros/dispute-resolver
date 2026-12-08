@@ -5,6 +5,7 @@ import { performWrite, refreshAfter } from "./performWrite";
 import type { WriteOutcome, WriteRun, WriteSequenceController, WriteSequenceOptions, WriteSequenceStatus, WriteStatus } from "./types";
 import { useWriteEnvironment } from "./useWrite";
 import { reportSafely, useWriteObserver } from "./writeObserver";
+import { useWritesInFlight } from "./writesInFlight";
 
 /**
  * Withdrawals in sequence: one transaction per build, in order, each signed only after the previous receipt is mined;
@@ -13,15 +14,16 @@ import { reportSafely, useWriteObserver } from "./writeObserver";
  * withdrawable amount is refreshed once. A refused item refuses the sequence before any signature; an empty list is
  * refused as `withdraw-unsupported` (nothing to withdraw). The whole sequence is one attempt for the write observer,
  * each status with its item's wording and position; a refusal before any signature has no position, since nothing was
- * sent.
+ * sent. The page is held from the press until the sequence settles, the refresh after it included.
  */
 export function useWriteSequence(): WriteSequenceController {
   const environment = useWriteEnvironment();
   const observe = useWriteObserver();
+  const holds = useWritesInFlight();
   const source = useId();
   const [status, setStatus] = useState<WriteSequenceStatus | null>(null);
 
-  const execute = useCallback(
+  const run = useCallback(
     async (builds: readonly WriteBuild[], options: WriteSequenceOptions): Promise<WriteOutcome> => {
       const attempt = observe(source);
       const total = builds.length;
@@ -57,6 +59,7 @@ export function useWriteSequence(): WriteSequenceController {
     },
     [environment, observe, source],
   );
+  const execute = useCallback((builds: readonly WriteBuild[], options: WriteSequenceOptions) => holds.holdUntilSettled(run(builds, options)), [holds, run]);
 
   const reset = useCallback(() => {
     setStatus(null);

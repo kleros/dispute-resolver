@@ -62,6 +62,7 @@ function appKitModal(appKit: AppKit, networks: readonly Chain[]): WalletModal {
       await appKit.open({ view: "Connect" });
     },
     hasEmbeddedWallet,
+    isOpen: () => appKit.getState().open,
   };
 }
 

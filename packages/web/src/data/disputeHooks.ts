@@ -19,6 +19,7 @@ import {
   type Outcome,
 } from "@dispute-resolver/core";
 import { skipToken, useQuery, useQueryClient, type Query } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { EVIDENCE_FETCH_TIMEOUT_MS, STALE_TIME_MS } from "./constants";
 import { useCoreDeps } from "./context";
 import { withTimeout } from "./fetcher";
@@ -37,6 +38,12 @@ export function useDisputeLookup(chainId: number, disputeId: bigint | null): Sec
     staleTime: STALE_TIME_MS.lookup,
   });
   return disputeId === null ? LOADING : fromQuery(query, ready);
+}
+
+/** Reads the dispute's record from the arbitrator at the call, outside the page's lookup query and its cache. */
+export function useLookupNow(): (chainId: number, disputeId: bigint) => Promise<DisputeLookup> {
+  const deps = useCoreDeps();
+  return useCallback((chainId: number, disputeId: bigint) => lookupDispute({ chainId, client: deps.getReadClient(chainId) }, disputeId), [deps]);
 }
 
 export function useFamily(chainId: number, arbitrable: Address | undefined): SectionData<FamilyDetection> {

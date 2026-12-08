@@ -3,7 +3,7 @@ import { Button } from "@kleros/ui-components-library";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useCannotReceivePayout } from "../../data";
 import { Notice, asSentence, formatAmount } from "../../ui";
-import { PayoutWarningNotice, useWallet, useWriteSequence, type WalletState, type WriteSequenceStatus, type WriteWording } from "../../wallet";
+import { PayoutWarningNotice, useHoldWhile, useWallet, useWriteSequence, type WalletState, type WriteSequenceStatus, type WriteWording } from "../../wallet";
 import {
   WITHDRAW_HEADING,
   WITHDRAW_NO_ACCOUNT,
@@ -116,6 +116,7 @@ export function WithdrawPanel({ state, noun, executed, actions, chain }: Withdra
 
   const progress = sequence.status;
   const withdrawn = state.status === "nothing" ? withdrawnAmount(withdrawal, progress, wallet) : null;
+  useHoldWhile(withdrawn !== null);
   const line = cannotReceive ? withdrawSentLine : withdrawnLine;
   return (
     <>

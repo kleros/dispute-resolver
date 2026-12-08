@@ -13,6 +13,7 @@ export interface WalletModal {
    * stays read-only.
    */
   hasEmbeddedWallet(): Promise<boolean>;
+  isOpen(): boolean;
 }
 
 /** `unconfigured` means no WalletConnect project ID: the app is read-only and Connect is disabled. */

@@ -64,6 +64,8 @@ function deferredModal(load: () => Promise<AppKitWalletSetup>): WalletModal {
   return {
     openConnect: async (chainId) => (await load()).modal.openConnect(chainId),
     hasEmbeddedWallet: async () => (await load()).modal.hasEmbeddedWallet(),
+    // Only AppKit opens a modal, and once it is loaded the store publishes its setup in place of this one.
+    isOpen: () => false,
   };
 }
 

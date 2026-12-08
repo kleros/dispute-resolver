@@ -129,6 +129,7 @@ export function FreeInputCard({ freeInput, round, actions, chain, isFundDisabled
   const encodingError = encoding === null || encoding.ok ? undefined : ANSWER_ERROR_MESSAGES[encoding.error];
   const error = tooHigh ? ANSWER_NOT_ACCEPTED : encodingError;
   const funding = enteredAnswerFunding(round, freeInput, code);
+  const fundingOpen = cardFundingState(funding, useNowSeconds()) === "open";
   return (
     <li className={WIDE_CARD_ITEM_CLASS} aria-labelledby={titleId}>
       <Card className={WIDE_CARD_CLASS}>
@@ -136,7 +137,7 @@ export function FreeInputCard({ freeInput, round, actions, chain, isFundDisabled
           <h4 id={titleId} className={CARD_TITLE_CLASS}>
             Fund a new answer
           </h4>
-          <AnswerField type={freeInput.type} onChange={setAnswer} error={error} />
+          <AnswerField type={freeInput.type} onChange={setAnswer} error={error} fundingOpen={fundingOpen} />
           {freeInput.type === "int" ? (
             <p className={code === null ? "sr-only" : NOTE_CLASS} aria-live="polite" aria-atomic="true">
               {code === null ? null : (
