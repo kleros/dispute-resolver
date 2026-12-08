@@ -124,10 +124,10 @@ describe("appeal holds", () => {
     expect(held()).toBe(true);
   });
 
-  it("a contribution typed on a card still open holds the page until it is emptied or the card closes", async () => {
+  it("a contribution typed on a card still open holds the page until it is emptied, the card closes or nothing is left to fund on it", async () => {
     const user = userEvent.setup();
     const { wrapper, held } = holdsWrapper(createTestWallet());
-    const fund = (state: CardFundingState) => <FundAction subject="Yes" answer="Yes" code={1n} suggested={ETH} deadline={OPEN_END} state={state} actions={ACTIONS} chain={CHAIN} />;
+    const fund = (state: CardFundingState, suggested = ETH) => <FundAction subject="Yes" answer="Yes" code={1n} suggested={suggested} deadline={OPEN_END} state={state} actions={ACTIONS} chain={CHAIN} />;
     const view = render(fund("open"), { wrapper });
     const field = screen.getByRole("textbox", { name: /Contribution/ });
     expect(held()).toBe(false);
@@ -138,6 +138,11 @@ describe("appeal holds", () => {
     expect(held()).toBe(true);
 
     view.rerender(fund("closed"));
+    expect(held()).toBe(false);
+    view.rerender(fund("open"));
+    expect(held()).toBe(true);
+
+    view.rerender(fund("open", 0n));
     expect(held()).toBe(false);
     view.rerender(fund("open"));
     expect(held()).toBe(true);

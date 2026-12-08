@@ -98,7 +98,7 @@ export function FundAction({ subject, answer, code, suggested, deadline, state, 
   const locked = suggested === 0n || state !== "open";
   const typed = useTypedContribution(code, locked, suggested);
   const { edited } = typed;
-  useHoldWhile(state === "open" && edited !== null && edited !== "");
+  useHoldWhile(!locked && edited !== null && edited !== "");
   const text = locked ? formatEther(suggested) : (edited ?? formatEther(suggested));
   const contribution = parseContribution(text);
   const error = edited === null || locked || contribution.ok ? undefined : contribution.message;
