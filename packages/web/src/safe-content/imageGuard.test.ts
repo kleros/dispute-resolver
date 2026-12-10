@@ -452,6 +452,10 @@ describe("JPEG second images", () => {
     expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])))).toBeNull();
   });
 
+  it("refuses an extra image whose frame header is cut short", () => {
+    expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x10, 0x01])))).toBeNull();
+  });
+
   it("applies the plain-JPEG and side checks to extra images", () => {
     const extraTwoFrames = jpegFile([sof(8, 8), sos, sof(60000, 60000), sos]);
     expect(check(join(image(16, 16), extraTwoFrames))).toBeNull();
