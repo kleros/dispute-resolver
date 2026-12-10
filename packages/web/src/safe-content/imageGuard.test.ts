@@ -87,12 +87,60 @@ describe("toGatewayUrl", () => {
     `/ipfs/${CIDV0}/../../ipns/${CIDV0}`,
     `/ipfs/${CIDV0}/a..%2F..%2Fx`,
     `/ipfs/${CIDV0}@evil.example`,
+    `https://cdn.kleros.link@evil.example/ipfs/${CIDV0}`,
+    `https://user:secret@ipfs.io/ipfs/${CIDV0}/a.png`,
+    `https://:secret@cdn.kleros.link/ipfs/${CIDV0}`,
     `/ipfs/${CIDV0}?x=1`,
     "",
     undefined,
     "https://evil.example/not-ipfs/x",
   ])("rejects %s", (input) => {
     expect(toGatewayUrl(input)).toBeNull();
+  });
+});
+
+describe("toGatewayUrl on stored values of any size", () => {
+  it("cuts a query made of many question marks in linear time", () => {
+    const started = performance.now();
+    expect(toGatewayUrl("ipfs://" + "?".repeat(200_000) + "\nx")).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("cuts a long query or fragment and still maps the CID", () => {
+    expect(toGatewayUrl(`ipfs://${CIDV0}?${"a".repeat(200_000)}`)).toBe(`${GATEWAY}/ipfs/${CIDV0}`);
+    expect(toGatewayUrl(`ipfs://${CIDV0}#${"a".repeat(200_000)}\nx`)).toBe(`${GATEWAY}/ipfs/${CIDV0}`);
+  });
+
+  it("returns null for a 6,000,000 character CID without throwing", () => {
+    let result: string | null = "";
+    expect(() => {
+      result = toGatewayUrl(`ipfs://b${"a".repeat(6_000_000)}`);
+    }).not.toThrow();
+    expect(result).toBeNull();
+  });
+
+  it("bounds the CID to 200 characters", () => {
+    expect(toGatewayUrl(`ipfs://b${"a".repeat(199)}`)).not.toBeNull();
+    expect(toGatewayUrl(`ipfs://b${"a".repeat(200)}`)).toBeNull();
+  });
+
+  it("returns null when URL throws on a long input", () => {
+    const RealURL = URL;
+    vi.stubGlobal(
+      "URL",
+      class extends RealURL {
+        constructor(input: string | URL, base?: string | URL) {
+          if (String(input).length > 1000) throw new TypeError("Invalid URL");
+          super(input, base);
+        }
+      },
+    );
+    try {
+      expect(toGatewayUrl(`ipfs://${CIDV0}/${"a".repeat(2000)}`)).toBeNull();
+      expect(toGatewayUrl(`https://other.example/ipfs/${CIDV0}/${"a".repeat(2000)}`)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -318,6 +366,147 @@ describe("JPEG structure", () => {
   });
 });
 
+describe("JPEG second images", () => {
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const check = (bytes: Uint8Array) => checkDataImage(`data:image/jpeg;base64,${b64(bytes)}`);
+  const image = (w: number, h: number, scans = 1) => jpegFile([sof(w, h), ...Array.from({ length: scans }, () => sos)]);
+  const join = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((p) => Array.from(p)));
+
+  interface MpfOptions {
+    readonly offsets?: readonly number[];
+    readonly tags?: number;
+    readonly count?: number;
+  }
+
+  /** Inserts an APP2 "MPF" index after the SOI of `first`, then appends `extras`; entry offsets default to where each extra lands. */
+  const mpf = (first: Uint8Array, extras: Uint8Array[], { offsets, tags = 1, count = extras.length + 1 }: MpfOptions = {}) => {
+    const entryBytes = 16 * count;
+    const ifdSize = 2 + 12 * (1 + tags) + 4;
+    const length = 2 + 4 + 8 + ifdSize + entryBytes;
+    const base = 10;
+    const positions: number[] = [];
+    let at = first.length + 2 + length;
+    for (const e of extras) {
+      positions.push(at);
+      at += e.length;
+    }
+    const out: number[] = [0xff, 0xe2, length >> 8, length & 255, 0x4d, 0x50, 0x46, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8];
+    const w16 = (v: number) => out.push(v >> 8, v & 255);
+    const w32 = (v: number) => out.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+    w16(1 + tags);
+    w16(0xb001);
+    w16(4);
+    w32(1);
+    w32(count);
+    const entriesAt = 8 + 2 + 12 * (1 + tags) + 4;
+    for (let t = 0; t < tags; t++) {
+      w16(0xb002);
+      w16(7);
+      w32(entryBytes);
+      w32(entriesAt);
+    }
+    w32(0);
+    for (let k = 0; k < count; k++) {
+      w32(0x20000);
+      w32(0);
+      w32(k === 0 ? 0 : (offsets?.[k - 1] ?? (positions[k - 1] ?? 0) - base));
+      w16(0);
+      w16(0);
+    }
+    return join(first.subarray(0, 2), Uint8Array.from(out), first.subarray(2), ...extras);
+  };
+
+  it("refuses a 16x16 JPEG followed by a 30000x30000 JPEG", () => {
+    expect(check(join(image(16, 16), image(30000, 30000)))).toBeNull();
+  });
+
+  it("accepts a 4000x3000 photo with a 1000x750 gain map, appended or listed in an MPF index", () => {
+    const photo = image(4000, 3000);
+    const gain = image(1000, 750);
+    expect(check(join(photo, gain))).not.toBeNull();
+    expect(check(mpf(photo, [gain]))).not.toBeNull();
+  });
+
+  it("refuses when the images together exceed the pixel budget", () => {
+    expect(check(join(image(7000, 6000), image(3000, 3000)))).toBeNull();
+    expect(check(mpf(image(7000, 6000), [image(3000, 3000)]))).toBeNull();
+  });
+
+  it("refuses an MPF index with 5 entries and more than 4 stored images", () => {
+    const small = image(16, 16);
+    expect(check(mpf(small, [small, small, small, small]))).toBeNull();
+    expect(check(mpf(small, [small, small, small]))).not.toBeNull();
+    expect(check(join(small, small, small, small, small))).toBeNull();
+    expect(check(join(small, small, small, small))).not.toBeNull();
+  });
+
+  it("counts an appended image whose SOI is followed by bytes before its first marker", () => {
+    const withJunk = Uint8Array.from([0xff, 0xd8, 0x00, 0x12, ...image(30000, 30000).subarray(2)]);
+    expect(check(join(image(16, 16), withJunk))).toBeNull();
+    const smallWithJunk = Uint8Array.from([0xff, 0xd8, 0x00, 0x12, ...image(16, 16).subarray(2)]);
+    expect(check(join(image(16, 16), smallWithJunk))).not.toBeNull();
+  });
+
+  it("refuses an extra image that does not parse, instead of skipping it", () => {
+    expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 1, 0, 0])))).toBeNull();
+    expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])))).toBeNull();
+  });
+
+  it("refuses an extra image whose frame header is cut short", () => {
+    expect(check(join(image(16, 16), Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x10, 0x01])))).toBeNull();
+  });
+
+  it("applies the plain-JPEG and side checks to extra images", () => {
+    const extraTwoFrames = jpegFile([sof(8, 8), sos, sof(60000, 60000), sos]);
+    expect(check(join(image(16, 16), extraTwoFrames))).toBeNull();
+    expect(check(join(image(16, 16), image(16, 16, 33)))).toBeNull();
+    expect(check(join(image(16, 16), image(9000, 10)))).toBeNull();
+    expect(check(join(image(16, 16), image(0, 10)))).toBeNull();
+  });
+
+  it("counts an image an MPF entry points to inside the first image", () => {
+    const big = image(30000, 30000);
+    const payload = Array.from(big);
+    const first = jpegFile([[0xff, 0xfe, (payload.length + 2) >> 8, (payload.length + 2) & 255, ...payload], sof(16, 16), sos]);
+    expect(check(first)).not.toBeNull();
+    const probe = mpf(first, [], { count: 2, offsets: [1] });
+    const embedded = probe.findIndex((_, i) => i > 2 && big.every((v, k) => probe[i + k] === v));
+    expect(embedded).toBeGreaterThan(0);
+    expect(check(mpf(first, [], { count: 2, offsets: [embedded - 10] }))).toBeNull();
+  });
+
+  it("refuses an MPF entry with a zero or out-of-range offset", () => {
+    const small = image(16, 16);
+    expect(check(mpf(small, [small], { offsets: [0] }))).toBeNull();
+    expect(check(mpf(small, [small], { offsets: [5_000_000] }))).toBeNull();
+    expect(check(mpf(small, [small], { offsets: [20] }))).toBeNull();
+  });
+
+  it("refuses an image with two MPF segments", () => {
+    const small = image(16, 16);
+    const twice = mpf(mpf(small, [small]), []);
+    expect(check(twice)).toBeNull();
+    expect(check(join(small, twice))).toBeNull();
+  });
+
+  it("refuses an image with many repeated empty MPF segments", () => {
+    const segment = [0xff, 0xe2, 0x00, 0x06, 0x4d, 0x50, 0x46, 0x00];
+    const repeated = Array.from({ length: 100_000 }, () => segment).flat();
+    expect(check(jpegFile([repeated, sof(16, 16), sos]))).toBeNull();
+    expect(check(jpegFile([segment, sof(16, 16), sos]))).toBeNull();
+  });
+
+  it("refuses a second MPF entry tag", () => {
+    const small = image(16, 16);
+    expect(check(mpf(small, [small], { tags: 2 }))).toBeNull();
+  });
+
+  it("counts an MPF image that is also found after the first EOI once", () => {
+    const small = image(16, 16);
+    expect(check(mpf(small, [small, small, small]))).not.toBeNull();
+  });
+});
+
 describe("animated WebP", () => {
   it("caps the frame count on its own", () => {
     expect(isAllowedSize(readImageSize(webpAnimated(1, 1, 1000)))).toBe(true);
@@ -415,9 +604,27 @@ describe("loadCheckedImage", () => {
   };
   const at = (name: string) => `${GATEWAY}/ipfs/${CIDV0}/${name}`;
 
+  const live: AbortController[] = [];
+  const caller = () => {
+    const controller = new AbortController();
+    live.push(controller);
+    return controller.signal;
+  };
+  const withinHalfASecond = (check: Promise<string | null>) =>
+    Promise.race([
+      check,
+      new Promise((resolve) =>
+        setTimeout(() => {
+          resolve("delayed");
+        }, 500),
+      ),
+    ]);
+
   beforeEach(stubFileFetch);
 
-  afterEach(() => {
+  afterEach(async () => {
+    for (const controller of live.splice(0)) controller.abort();
+    await new Promise((r) => setTimeout(r, 0));
     vi.unstubAllGlobals();
   });
 
@@ -471,6 +678,71 @@ describe("loadCheckedImage", () => {
     expect(started).toHaveLength(4);
     for (const c of callers) c.abort();
     await Promise.all(results);
+  });
+
+  /** A fetch that answers with a small PNG for URLs that `answers` accepts and never answers the others. */
+  const stubSplitFetch = (answers: (url: string) => boolean) => {
+    const started: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      started.push(url);
+      if (answers(url)) return Promise.resolve(new Response(pngHeader(10, 10)));
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    });
+    return started;
+  };
+  it("keeps four stalled checks on another host from delaying a gateway check", async () => {
+    stubSplitFetch((url) => url.startsWith(GATEWAY));
+    const stalled = Array.from({ length: 5 }, (_, n) => loadCheckedImage(`${OTHER}/hang${String(n)}`, { signal: caller() }));
+    expect(await withinHalfASecond(loadCheckedImage(at("small")))).toBe(at("small"));
+    for (const controller of live) controller.abort();
+    await Promise.all(stalled);
+  });
+
+  it("keeps four stalled gateway checks from delaying a check on another host", async () => {
+    stubSplitFetch((url) => !url.startsWith(GATEWAY));
+    const stalled = Array.from({ length: 4 }, (_, n) => loadCheckedImage(at(`hang${String(n)}`), { signal: caller() }));
+    expect(String(await withinHalfASecond(loadCheckedImage(`${OTHER}/small`)))).toMatch(/^blob:/);
+    for (const controller of live) controller.abort();
+    await Promise.all(stalled);
+  });
+
+  it("limits each pool to four checks", async () => {
+    const started = stubSplitFetch(() => false);
+    const results = Array.from({ length: 12 }, (_, n) => loadCheckedImage(n % 2 ? at(`g${String(n)}`) : `${OTHER}/o${String(n)}`, { signal: caller() }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started.filter((url) => url.startsWith(GATEWAY))).toHaveLength(4);
+    expect(started.filter((url) => !url.startsWith(GATEWAY))).toHaveLength(4);
+    for (const controller of live) controller.abort();
+    await Promise.all(results);
+  });
+
+  it("starts the 30 second timeout when a check gets its slot, not when it queues", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const signals = new Map<string, AbortSignal>();
+      vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+        if (init.signal) signals.set(url, init.signal);
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        });
+      });
+      const results = Array.from({ length: 5 }, (_, n) => loadCheckedImage(`${OTHER}/q${String(n)}`));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await Promise.all(results.slice(0, 4))).toEqual([null, null, null, null]);
+      expect(signals.get(`${OTHER}/q4`)?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signals.get(`${OTHER}/q4`)?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await results[4]).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up on a host that never answers after 30 seconds", async () => {

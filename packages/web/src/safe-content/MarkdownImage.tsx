@@ -83,7 +83,7 @@ function CheckedImage({ url, alt, title, fallback }: CheckedImageProps) {
       onError={() => {
         setBroken(true);
       }}
-      className="inline-block h-auto max-w-full align-middle"
+      className="inline-block h-auto max-h-[600px] max-w-full object-contain align-middle"
     />
   );
 }
