@@ -292,7 +292,7 @@ interface JpegImage {
   readonly width: number;
   readonly height: number;
   readonly end: number;
-  readonly mpf: readonly MpfSegment[];
+  readonly mpf: MpfSegment | null;
 }
 
 function readJpegAt(b: Uint8Array, start: number): JpegImage | null {
@@ -301,7 +301,8 @@ function readJpegAt(b: Uint8Array, start: number): JpegImage | null {
   let height = 0;
   let frames = 0;
   let scans = 0;
-  const mpf: MpfSegment[] = [];
+  let mpf: MpfSegment | null = null;
+  let mpfSegments = 0;
   const end = walkJpeg(
     b,
     (m, i) => {
@@ -310,12 +311,12 @@ function readJpegAt(b: Uint8Array, start: number): JpegImage | null {
         width = (byte(b, i + 7) << 8) | byte(b, i + 8);
       }
       if (m === 0xda) scans++;
-      if (m === 0xe2 && isTag(b, i + 4, "MPF\0")) mpf.push({ at: i + 4, end: Math.min(i + 2 + ((byte(b, i + 2) << 8) | byte(b, i + 3)), b.length) });
-      return frames <= 1 && scans <= MAX_JPEG_SCANS;
+      if (m === 0xe2 && isTag(b, i + 4, "MPF\0") && ++mpfSegments === 1) mpf = { at: i + 4, end: Math.min(i + 2 + ((byte(b, i + 2) << 8) | byte(b, i + 3)), b.length) };
+      return frames <= 1 && scans <= MAX_JPEG_SCANS && mpfSegments <= 1;
     },
     start,
   );
-  return end !== -1 && frames === 1 && scans <= MAX_JPEG_SCANS ? { width, height, end, mpf } : null;
+  return end !== -1 && frames === 1 && scans <= MAX_JPEG_SCANS && mpfSegments <= 1 ? { width, height, end, mpf } : null;
 }
 
 interface TiffReader {
@@ -360,11 +361,9 @@ function readMpIfd(b: Uint8Array, reader: TiffReader, base: number, ifd: number,
   return starts;
 }
 
-/** An MPF index without an entry table, or a second index, is refused: decoders differ on which images they read. */
-function readMpfStarts(b: Uint8Array, segments: readonly MpfSegment[]): number[] | null {
-  const [segment, ...others] = segments;
-  if (segment === undefined) return [];
-  if (others.length > 0) return null;
+/** An MPF index without an entry table, or a second MPF segment, is refused: decoders differ on which images they read. */
+function readMpfStarts(b: Uint8Array, segment: MpfSegment | null): number[] | null {
+  if (segment === null) return [];
   const base = segment.at + 4;
   const reader = tiffReader(b, base);
   if (reader === null || base + 8 > segment.end || reader.r16(base + 2) !== 0x2a) return null;
