@@ -305,7 +305,7 @@ function readJpegAt(b: Uint8Array, start: number): JpegImage | null {
   const end = walkJpeg(
     b,
     (m, i) => {
-      if (isJpegFrameHeader(m) && ++frames === 1) {
+      if (isJpegFrameHeader(m) && ++frames === 1 && i + 9 <= b.length) {
         height = (byte(b, i + 5) << 8) | byte(b, i + 6);
         width = (byte(b, i + 7) << 8) | byte(b, i + 8);
       }
