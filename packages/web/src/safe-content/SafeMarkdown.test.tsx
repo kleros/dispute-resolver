@@ -114,6 +114,18 @@ describe("SafeMarkdown images", () => {
     expect(link).toHaveAttribute("href", GATEWAY_URL);
   });
 
+  it.each([
+    ["a gateway image", `/ipfs/${CID}/a.png`, GATEWAY_URL],
+    ["an image from another server", "https://example.com/a.png", "blob:checked"],
+  ])("bounds the size of %s whatever its file says", async (_name, src, checked) => {
+    vi.mocked(loadCheckedImage).mockResolvedValue(checked);
+    renderMarkdown(`![diagram](${src})`);
+    const classes = (await screen.findByRole("img", { name: "diagram" })).classList;
+    expect(classes).toContain("max-w-full");
+    expect(classes).toContain("object-contain");
+    expect([...classes].filter((name) => /^max-h-\[\d+(px|rem|em|ch|vh|vw|svh|lvh|dvh)\]$/.test(name))).toHaveLength(1);
+  });
+
   it("shows an image from another server from the checked blob URL", async () => {
     vi.mocked(loadCheckedImage).mockResolvedValue("blob:checked");
     renderMarkdown("![diagram](https://example.com/a.png)");
@@ -212,6 +224,18 @@ describe("SafeMarkdown images", () => {
     expect(root.querySelector("img, button")).toBeNull();
     expect(root).toHaveTextContent("alt text");
   });
+
+  it.each(["https://user:secret@example.com/a.png", `https://cdn.kleros.link@evil.example/ipfs/${CID}/a.png`])(
+    "never checks or offers an image whose URL has a username or password part: %s",
+    async (src) => {
+      vi.mocked(loadCheckedImage).mockResolvedValue("blob:checked");
+      const root = renderMarkdown(`![alt text](${src})`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(loadCheckedImage).not.toHaveBeenCalled();
+      expect(root.querySelector("img, button")).toBeNull();
+      expect(root).toHaveTextContent("alt text");
+    },
+  );
 });
 
 describe("SafeMarkdown structure", () => {

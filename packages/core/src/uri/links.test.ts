@@ -53,6 +53,12 @@ describe("isSafeNavigationUrl", () => {
     for (const input of [undefined, null, 42, {}, new URL("https://kleros.io")]) expect(isSafeNavigationUrl(input)).toBe(false);
   });
 
+  it("rejects a URL with a username or password part", () => {
+    for (const input of ["https://user:secret@kleros.io/", "https://resolve.kleros.io@evil.example/", "https://:secret@kleros.io/", " https://user@kleros.io "]) {
+      expect(isSafeNavigationUrl(input), input).toBe(false);
+    }
+  });
+
   it("rejects an https reference without an explicit authority, which a browser resolves against the current page", () => {
     for (const input of AUTHORITY_LESS_HTTPS) expect(isSafeNavigationUrl(input), input).toBe(false);
   });
@@ -174,7 +180,6 @@ describe("resolveArbitrableAppLink", () => {
       "https://evil.example/resolve.kleros.io",
       "https://notresolve.kleros.io/",
       "https://kleros.io/",
-      "https://resolve.kleros.io@evil.example/",
     ];
     for (const url of urls) expect(resolveArbitrableAppLink(url, HOSTS), url).toBe(url);
   });
@@ -184,7 +189,17 @@ describe("resolveArbitrableAppLink", () => {
   });
 
   it("gives no link for a value that is not an https URL", () => {
-    for (const input of ["http://curate.kleros.io", "//curate.kleros.io", "resolve.kleros.io", ...DANGEROUS_SCHEMES, "", undefined, null, 42]) {
+    for (const input of [
+      "http://curate.kleros.io",
+      "//curate.kleros.io",
+      "resolve.kleros.io",
+      "https://resolve.kleros.io@evil.example/",
+      ...DANGEROUS_SCHEMES,
+      "",
+      undefined,
+      null,
+      42,
+    ]) {
       expect(resolveArbitrableAppLink(input, HOSTS), String(input)).toBeNull();
     }
   });
