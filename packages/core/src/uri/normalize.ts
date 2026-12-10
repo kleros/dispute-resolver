@@ -9,7 +9,7 @@ const SCHEME_PREFIX = /^(?:ipfs:|fs:)\/*/;
 const PATH_PREFIX = /^\/?(?:ipfs\/)?/;
 
 const CID_V0 = /^Qm[1-9A-HJ-NP-Za-km-z]{44}$/;
-const CID_V1_BASE32 = /^b[a-z2-7]{50,}$/;
+const CID_V1_BASE32 = /^b[a-z2-7]{50,199}$/;
 
 /**
  * The only content-addressing rule; every URI check goes through it. Returns `/ipfs/<CID>[/<segment>…]` or `null`.

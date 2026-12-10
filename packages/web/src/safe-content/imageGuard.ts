@@ -29,7 +29,7 @@ export interface ImageInfo {
 }
 
 const GATEWAY_ORIGIN = new URL(IPFS_GATEWAY).origin;
-const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})$/;
+const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,199})$/;
 const IPFS_PATH = /^\/ipfs\/([^/?#]+)(\/[^?#]*)?$/;
 
 function ipfsPathOf(value: string): string | null {
@@ -42,7 +42,8 @@ function ipfsPathOf(value: string): string | null {
   if (trimmed.startsWith("ipfs/")) return "/" + trimmed;
   if (!/^https:\/\//i.test(trimmed)) return trimmed;
   try {
-    return new URL(trimmed).pathname;
+    const url = new URL(trimmed);
+    return url.username === "" && url.password === "" ? url.pathname : null;
   } catch {
     return null;
   }
@@ -57,9 +58,13 @@ export function toGatewayUrl(value: unknown): string | null {
   if (/%(?:2f|5c)/i.test(path)) return null;
   const cid = IPFS_PATH.exec(path)?.[1];
   if (cid === undefined || !CID.test(cid)) return null;
-  const url = new URL(path, GATEWAY_ORIGIN);
-  const segments = url.pathname.split("/");
-  return url.origin === GATEWAY_ORIGIN && segments[1] === "ipfs" && segments[2] === cid ? url.href : null;
+  try {
+    const url = new URL(path, GATEWAY_ORIGIN);
+    const segments = url.pathname.split("/");
+    return url.origin === GATEWAY_ORIGIN && segments[1] === "ipfs" && segments[2] === cid ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Out-of-range reads are 0, as a bitwise operation on `undefined` would give. */
@@ -89,41 +94,42 @@ const isJpegFrameHeader = (m: number): boolean => m >= 0xc0 && m <= 0xcf && m !=
 const isStandaloneJpegMarker = (m: number): boolean => m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7);
 
 /**
- * Walks JPEG markers as libjpeg does, skipping bytes up to the next marker, until `visit` returns false or EOI.
- * `false` when the structure is malformed: a reserved marker (0x02-0xBF), which decoders skip without a length, or a
- * segment length below 2.
+ * Walks JPEG markers as libjpeg does from the SOI at `start`, skipping bytes up to the next marker, until `visit`
+ * returns false or EOI. Returns the offset after EOI, where `visit` stopped, or the end of `b`. -1 when the structure
+ * is malformed: a reserved marker (0x02-0xBF), which decoders skip without a length, or a segment length below 2.
  */
-function walkJpeg(b: Uint8Array, visit: (marker: number, at: number) => boolean): boolean {
-  for (let i = 2; i + 3 < b.length;) {
+function walkJpeg(b: Uint8Array, visit: (marker: number, at: number) => boolean, start = 0): number {
+  for (let i = start + 2; i + 3 < b.length;) {
     const m = byte(b, i + 1);
     if (byte(b, i) !== 0xff || m === 0x00 || m === 0xff) {
       i++;
       continue;
     }
-    if (m === 0xd9 || !visit(m, i)) return true;
-    if (m >= 0x02 && m <= 0xbf) return false;
+    if (m === 0xd9) return i + 2;
+    if (!visit(m, i)) return i;
+    if (m >= 0x02 && m <= 0xbf) return -1;
     if (isStandaloneJpegMarker(m)) {
       i += 2;
       continue;
     }
     const length = (byte(b, i + 2) << 8) | byte(b, i + 3);
-    if (length < 2) return false;
+    if (length < 2) return -1;
     i += 2 + length;
   }
-  return true;
+  return b.length;
 }
 
 function jpeg(b: Uint8Array): ImageInfo | null {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   let info: ImageInfo | null = null;
-  const wellFormed = walkJpeg(b, (m, i) => {
+  const end = walkJpeg(b, (m, i) => {
     if (!isJpegFrameHeader(m)) return true;
     if (i + 9 <= b.length) {
       info = { format: "jpeg", height: (byte(b, i + 5) << 8) | byte(b, i + 6), width: (byte(b, i + 7) << 8) | byte(b, i + 8), frames: 1 };
     }
     return false;
   });
-  return wellFormed ? info : null;
+  return end === -1 ? null : info;
 }
 
 const colourTableBytes = (packed: number): number => (packed & 0x80 ? 3 << ((packed & 7) + 1) : 0);
@@ -274,15 +280,128 @@ async function readCapped(reader: ReadableStreamDefaultReader<Uint8Array>, limit
 /** Each scan is a full decode pass. */
 const MAX_JPEG_SCANS = 32;
 
-function isPlainJpeg(b: Uint8Array): boolean {
+/** Browsers may decode every image a JPEG stores: MPF entries and any JPEG after the first EOI, such as a gain map. */
+const MAX_JPEG_IMAGES = 4;
+
+interface MpfSegment {
+  readonly at: number;
+  readonly end: number;
+}
+
+interface JpegImage {
+  readonly width: number;
+  readonly height: number;
+  readonly end: number;
+  readonly mpf: readonly MpfSegment[];
+}
+
+function readJpegAt(b: Uint8Array, start: number): JpegImage | null {
+  if (b[start] !== 0xff || b[start + 1] !== 0xd8) return null;
+  let width = 0;
+  let height = 0;
   let frames = 0;
   let scans = 0;
-  const wellFormed = walkJpeg(b, (m) => {
-    if (isJpegFrameHeader(m)) frames++;
-    if (m === 0xda) scans++;
-    return frames <= 1 && scans <= MAX_JPEG_SCANS;
-  });
-  return wellFormed && frames === 1 && scans <= MAX_JPEG_SCANS;
+  const mpf: MpfSegment[] = [];
+  const end = walkJpeg(
+    b,
+    (m, i) => {
+      if (isJpegFrameHeader(m) && ++frames === 1) {
+        height = (byte(b, i + 5) << 8) | byte(b, i + 6);
+        width = (byte(b, i + 7) << 8) | byte(b, i + 8);
+      }
+      if (m === 0xda) scans++;
+      if (m === 0xe2 && isTag(b, i + 4, "MPF\0")) mpf.push({ at: i + 4, end: Math.min(i + 2 + ((byte(b, i + 2) << 8) | byte(b, i + 3)), b.length) });
+      return frames <= 1 && scans <= MAX_JPEG_SCANS;
+    },
+    start,
+  );
+  return end !== -1 && frames === 1 && scans <= MAX_JPEG_SCANS ? { width, height, end, mpf } : null;
+}
+
+interface TiffReader {
+  readonly r16: (i: number) => number;
+  readonly r32: (i: number) => number;
+}
+
+function tiffReader(b: Uint8Array, base: number): TiffReader | null {
+  if (b[base] === 0x49 && b[base + 1] === 0x49) return { r16: (i) => u16le(b, i), r32: (i) => u32le(b, i) };
+  if (b[base] === 0x4d && b[base + 1] === 0x4d) return { r16: (i) => (byte(b, i) << 8) | byte(b, i + 1), r32: (i) => u32(b, i) };
+  return null;
+}
+
+function readMpEntries(b: Uint8Array, { r32 }: TiffReader, base: number, tag: number, limit: number): number[] | null {
+  const size = r32(tag + 4);
+  const entries = base + r32(tag + 8);
+  if (size < 16 || size % 16 !== 0 || size / 16 > MAX_JPEG_IMAGES || entries + size > limit) return null;
+  const starts: number[] = [];
+  for (let at = entries + 16; at < entries + size; at += 16) {
+    const offset = r32(at + 8);
+    const start = base + offset;
+    if (offset === 0 || start + 2 > b.length || b[start] !== 0xff || b[start + 1] !== 0xd8) return null;
+    starts.push(start);
+  }
+  return starts;
+}
+
+function readMpIfd(b: Uint8Array, reader: TiffReader, base: number, ifd: number, limit: number): number[] | null {
+  if (ifd + 2 > limit) return null;
+  const tagsEnd = ifd + 2 + reader.r16(ifd) * 12;
+  if (tagsEnd > limit) return null;
+  let starts: number[] | null = null;
+  for (let tag = ifd + 2; tag < tagsEnd; tag += 12) {
+    const id = reader.r16(tag);
+    if (id === 0xb001 && reader.r32(tag + 8) > MAX_JPEG_IMAGES) return null;
+    if (id === 0xb002) {
+      if (starts !== null) return null;
+      starts = readMpEntries(b, reader, base, tag, limit);
+      if (starts === null) return null;
+    }
+  }
+  return starts;
+}
+
+/** An MPF index without an entry table, or a second index, is refused: decoders differ on which images they read. */
+function readMpfStarts(b: Uint8Array, segments: readonly MpfSegment[]): number[] | null {
+  const [segment, ...others] = segments;
+  if (segment === undefined) return [];
+  if (others.length > 0) return null;
+  const base = segment.at + 4;
+  const reader = tiffReader(b, base);
+  if (reader === null || base + 8 > segment.end || reader.r16(base + 2) !== 0x2a) return null;
+  return readMpIfd(b, reader, base, base + reader.r32(base + 4), segment.end);
+}
+
+function readExtraJpegs(b: Uint8Array, first: JpegImage, mpfStarts: readonly number[]): JpegImage[] | null {
+  const extras = new Map<number, JpegImage>();
+  const add = (start: number): JpegImage | null => {
+    const known = extras.get(start);
+    if (known !== undefined) return known;
+    const image = extras.size < MAX_JPEG_IMAGES - 1 ? readJpegAt(b, start) : null;
+    if (image !== null) extras.set(start, image);
+    return image;
+  };
+  if (!mpfStarts.every((start) => add(start) !== null)) return null;
+  for (let i = first.end; i + 1 < b.length;) {
+    if (b[i] === 0xff && b[i + 1] === 0xd8) {
+      const image = add(i);
+      if (image === null) return null;
+      i = image.end;
+    } else i++;
+  }
+  return [...extras.values()];
+}
+
+function isAllowedJpeg(b: Uint8Array, info: ImageInfo, limits: ImageLimits): boolean {
+  const first = readJpegAt(b, 0);
+  const mpfStarts = first === null ? null : readMpfStarts(b, first.mpf);
+  const extras = first === null || mpfStarts === null ? null : readExtraJpegs(b, first, mpfStarts);
+  if (extras === null) return false;
+  let pixels = info.width * info.height;
+  for (const { width, height } of extras) {
+    if (width === 0 || height === 0 || width > limits.maxSide || height > limits.maxSide) return false;
+    pixels += width * height;
+  }
+  return pixels <= limits.maxPixels;
 }
 
 function checkBody({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | null {
@@ -290,44 +409,51 @@ function checkBody({ bytes, headInfo }: Body, limits: ImageLimits): ImageInfo | 
   if (info === null || (headInfo !== null && info.format !== headInfo.format)) return null;
   if (info.format === "webp" && countWebpFrames(bytes, true) === Infinity) return null;
   if (!isAllowedSize(info, limits) || bytes.length > limits.maxBytes) return null;
-  return info.format !== "jpeg" || isPlainJpeg(bytes) ? info : null;
+  return info.format !== "jpeg" || isAllowedJpeg(bytes, info, limits) ? info : null;
 }
 
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_CONCURRENT_CHECKS = 4;
-let runningChecks = 0;
-const waitingChecks: (() => void)[] = [];
 
-/** Resolves `true` once a check slot is free, or `false` when `signal` aborts first. */
-function acquireCheck(signal: AbortSignal | undefined): Promise<boolean> {
+interface CheckPool {
+  running: number;
+  readonly waiting: (() => void)[];
+}
+
+/** Separate pools, so stalled hosts never hold the slots gateway images wait for. */
+const gatewayPool: CheckPool = { running: 0, waiting: [] };
+const otherHostPool: CheckPool = { running: 0, waiting: [] };
+
+/** Resolves `true` once a slot in `pool` is free, or `false` when `signal` aborts first. */
+function acquireCheck(pool: CheckPool, signal: AbortSignal | undefined): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve(false);
       return;
     }
-    if (runningChecks < MAX_CONCURRENT_CHECKS) {
-      runningChecks++;
+    if (pool.running < MAX_CONCURRENT_CHECKS) {
+      pool.running++;
       resolve(true);
       return;
     }
     const start = (): void => {
       signal?.removeEventListener("abort", cancel);
-      runningChecks++;
+      pool.running++;
       resolve(true);
     };
     const cancel = (): void => {
-      const index = waitingChecks.indexOf(start);
-      if (index >= 0) waitingChecks.splice(index, 1);
+      const index = pool.waiting.indexOf(start);
+      if (index >= 0) pool.waiting.splice(index, 1);
       resolve(false);
     };
-    waitingChecks.push(start);
+    pool.waiting.push(start);
     signal?.addEventListener("abort", cancel, { once: true });
   });
 }
 
-function releaseCheck(): void {
-  runningChecks--;
-  waitingChecks.shift()?.();
+function releaseCheck(pool: CheckPool): void {
+  pool.running--;
+  pool.waiting.shift()?.();
 }
 
 function withTimeout(signal: AbortSignal | undefined): { readonly signal: AbortSignal; readonly clear: () => void } {
@@ -366,7 +492,8 @@ export async function loadCheckedImage(url: unknown, { limits = LIMITS, signal }
   if (typeof url !== "string" || !/^https:\/\//i.test(url)) return null;
   const gateway = isGatewayUrl(url);
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  if (!(await acquireCheck(signal))) return null;
+  const pool = gateway ? gatewayPool : otherHostPool;
+  if (!(await acquireCheck(pool, signal))) return null;
   const timeout = withTimeout(signal);
   try {
     const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeout.signal });
@@ -384,7 +511,7 @@ export async function loadCheckedImage(url: unknown, { limits = LIMITS, signal }
   } catch {
     return null;
   } finally {
-    releaseCheck();
+    releaseCheck(pool);
     timeout.clear();
     reader?.cancel().catch(() => undefined);
   }
