@@ -4,6 +4,7 @@ import { CopyControl } from "../ui";
 const PREVIEW_CHARS = 120;
 const EXPANDED_CHARS = 10_000;
 
+/** Not the library's Button: it renders a `<p>`, and this sits inside inline text. */
 const TOGGLE_CLASS =
   "rounded-base text-klerosUIComponentsPrimaryBlue underline underline-offset-2 hover:cursor-pointer hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klerosUIComponentsPrimaryBlue";
 
