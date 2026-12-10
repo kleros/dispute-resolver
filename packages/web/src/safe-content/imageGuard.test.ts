@@ -482,6 +482,20 @@ describe("JPEG second images", () => {
     expect(check(mpf(small, [small], { offsets: [20] }))).toBeNull();
   });
 
+  it("refuses an image with two MPF segments", () => {
+    const small = image(16, 16);
+    const twice = mpf(mpf(small, [small]), []);
+    expect(check(twice)).toBeNull();
+    expect(check(join(small, twice))).toBeNull();
+  });
+
+  it("refuses an image with many repeated empty MPF segments", () => {
+    const segment = [0xff, 0xe2, 0x00, 0x06, 0x4d, 0x50, 0x46, 0x00];
+    const repeated = Array.from({ length: 100_000 }, () => segment).flat();
+    expect(check(jpegFile([repeated, sof(16, 16), sos]))).toBeNull();
+    expect(check(jpegFile([segment, sof(16, 16), sos]))).toBeNull();
+  });
+
   it("refuses a second MPF entry tag", () => {
     const small = image(16, 16);
     expect(check(mpf(small, [small], { tags: 2 }))).toBeNull();
