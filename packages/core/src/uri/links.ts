@@ -11,7 +11,9 @@ const EXPLICIT_HTTPS_AUTHORITY = /^https:\/\//i;
 export function isSafeNavigationUrl(url: unknown): boolean {
   if (typeof url !== "string") return false;
   const trimmed = url.trim();
-  return EXPLICIT_HTTPS_AUTHORITY.test(trimmed) && parseAbsoluteUrl(trimmed) !== null;
+  if (!EXPLICIT_HTTPS_AUTHORITY.test(trimmed)) return false;
+  const parsed = parseAbsoluteUrl(trimmed);
+  return parsed !== null && parsed.username === "" && parsed.password === "";
 }
 
 /**

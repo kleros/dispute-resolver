@@ -1,6 +1,7 @@
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ExternalLink } from "./ExternalLink";
 import type { AttachmentProps } from "./types";
+import { UnverifiedValue } from "./UnverifiedValue";
 
 const LINK_CLASS = "inline-flex max-w-full items-center gap-2 rounded-base text-klerosUIComponentsPrimaryBlue hover:underline";
 
@@ -8,7 +9,7 @@ const LINK_CLASS = "inline-flex max-w-full items-center gap-2 rounded-base text-
 export function Attachment({ attachment }: AttachmentProps) {
   if (attachment === null) return null;
   if (attachment.kind === "text") {
-    return <span className="text-klerosUIComponentsSecondaryText [overflow-wrap:anywhere]">{attachment.text}</span>;
+    return <UnverifiedValue value={attachment.text} />;
   }
   return (
     <ExternalLink href={attachment.href} className={LINK_CLASS}>

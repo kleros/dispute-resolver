@@ -199,6 +199,27 @@ describe("normalizeIpfsPath", () => {
   });
 });
 
+describe("normalizeIpfsPath on stored values of any size", () => {
+  it("returns null for a 6,000,000 character CID without throwing", () => {
+    let result: string | null = "";
+    expect(() => {
+      result = normalizeIpfsPath(`ipfs://b${"a".repeat(6_000_000)}`);
+    }).not.toThrow();
+    expect(result).toBeNull();
+  });
+
+  it("bounds a base32 CIDv1 to 200 characters", () => {
+    expect(normalizeIpfsPath(`ipfs://b${"a".repeat(199)}`)).toBe(`/ipfs/b${"a".repeat(199)}`);
+    expect(normalizeIpfsPath(`ipfs://b${"a".repeat(200)}`)).toBeNull();
+  });
+
+  it("cuts a query made of many question marks in linear time", () => {
+    const started = performance.now();
+    expect(normalizeIpfsPath("ipfs://" + "?".repeat(200_000) + "x")).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
 describe("toCidPath", () => {
   it("a CidPath is typed to start with a CID, so a malformed allowlist entry does not compile", () => {
     expectTypeOf<typeof DEFAULT_SCRIPT_CID>().toExtend<CidPath>();
