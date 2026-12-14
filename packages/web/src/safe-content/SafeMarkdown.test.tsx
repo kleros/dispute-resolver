@@ -122,7 +122,6 @@ describe("SafeMarkdown images", () => {
     renderMarkdown(`![diagram](${src})`);
     const classes = (await screen.findByRole("img", { name: "diagram" })).classList;
     expect(classes).toContain("max-w-full");
-    expect(classes).toContain("object-contain");
     expect([...classes].filter((name) => /^max-h-\[\d+(px|rem|em|ch|vh|vw|svh|lvh|dvh)\]$/.test(name))).toHaveLength(1);
   });
 

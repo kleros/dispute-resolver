@@ -74,7 +74,9 @@ const u16le = (b: Uint8Array, i: number): number => byte(b, i) | (byte(b, i + 1)
 const u32le = (b: Uint8Array, i: number): number => (byte(b, i) | (byte(b, i + 1) << 8) | (byte(b, i + 2) << 16) | (byte(b, i + 3) << 24)) >>> 0;
 const u24le = (b: Uint8Array, i: number): number => byte(b, i) | (byte(b, i + 1) << 8) | (byte(b, i + 2) << 16);
 const ascii = (b: Uint8Array, i: number, n: number): string => String.fromCodePoint(...b.subarray(i, i + n));
-const isTag = (b: Uint8Array, i: number, tag: string): boolean => ascii(b, i, 4) === tag;
+/** Compares four bytes with an ASCII tag without allocating, since segment walks can run over megabytes. */
+const isTag = (b: Uint8Array, i: number, tag: string): boolean =>
+  b[i] === tag.charCodeAt(0) && b[i + 1] === tag.charCodeAt(1) && b[i + 2] === tag.charCodeAt(2) && b[i + 3] === tag.charCodeAt(3);
 
 /** An APNG multiplies decoded pixels by the frame count of its one `acTL`, which comes before the first `IDAT`. */
 function png(b: Uint8Array): ImageInfo | null {
