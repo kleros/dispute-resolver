@@ -86,6 +86,7 @@ function png(b: Uint8Array): ImageInfo | null {
       frames = u32(b, i + 8);
     }
     if (isTag(b, i + 4, "IDAT")) break;
+    if (isTag(b, i + 4, "IEND")) return null;
   }
   return { format: "png", width: u32(b, 16), height: u32(b, 20), frames: Math.max(1, frames) };
 }
@@ -145,7 +146,8 @@ function isStandardGifExtension(b: Uint8Array, i: number): boolean {
   const label = b[i + 1];
   if (label === 0xf9) return b[i + 2] === 4;
   if (label !== 0xff) return true;
-  return b[i + 2] === 11 && (i + 14 >= b.length || b[i + 14] === 3 || b[i + 14] === 0);
+  // Decoders differ on what follows the first sub-block, so a 3-byte sub-block must be followed by the terminator.
+  return b[i + 2] === 11 && (i + 14 >= b.length || b[i + 14] === 3 || b[i + 14] === 0) && !(b[i + 14] === 3 && i + 18 < b.length && b[i + 18] !== 0);
 }
 
 /** A GIF is sized by its largest frame including the frame's offset, which decoders may use over the logical screen. */
@@ -384,7 +386,8 @@ function readExtraJpegs(b: Uint8Array, first: JpegImage, mpfStarts: readonly num
     if (b[i] === 0xff && b[i + 1] === 0xd8) {
       const image = add(i);
       if (image === null) return null;
-      i = image.end;
+      // Step past the SOI only: an image can carry another JPEG inside one of its segments.
+      i += 2;
     } else i++;
   }
   return [...extras.values()];
