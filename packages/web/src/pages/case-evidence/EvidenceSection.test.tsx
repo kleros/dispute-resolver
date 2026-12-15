@@ -383,20 +383,20 @@ describe("EvidenceSection: 'Appealed' markers", () => {
 describe("EvidenceSection: submit control", () => {
   it("no submit control in the execution period", async () => {
     await renderSection({ period: 4 });
-    expect(screen.queryByRole("button", { name: /Submit New Evidence|Go to Arbitrable Application/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Submit New Evidence" })).toBeNull();
   });
 
-  it("a view-only arbitrable gets the disabled 'Go to Arbitrable Application' button", async () => {
+  it("a view-only arbitrable says it does not accept evidence here, with no button", async () => {
     const family = testFamily({ family: "view-only", capabilities: { localId: "none", evidence: { kind: "none" }, appeal: { kind: "none" }, withdraw: { kind: "none" } } });
     await renderSection({ write: sectionReady(testWriteContext({ family })) });
-    expect(screen.getByRole("button", { name: "Go to Arbitrable Application to Submit Evidence" })).toBeDisabled();
+    expect(screen.getByText("This arbitrable contract does not accept evidence through the Dispute Resolver.")).toBeVisible();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
   it("a failed write context read shows 'Evidence submission unavailable' with the reason, not view-only", async () => {
     await renderSection({ write: sectionUnavailable("rpc-error", "The RPC request timed out.") });
     expect(screen.getByText("Evidence submission unavailable")).toBeInTheDocument();
     expect(screen.getByText("The RPC request timed out.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Go to Arbitrable Application to Submit Evidence" })).toBeNull();
     expect(screen.queryByText("This arbitrable contract does not accept evidence through the Dispute Resolver.")).toBeNull();
   });
 
