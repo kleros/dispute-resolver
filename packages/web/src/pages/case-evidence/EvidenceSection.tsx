@@ -15,12 +15,12 @@ import { useEvidenceSubmission, type EvidenceDraft } from "./useEvidenceSubmissi
 
 const SECTION = "Evidence";
 const EMPTY_DRAFT: EvidenceDraft = { title: "", description: "", attachment: null };
-// The library's button text never wraps (`whitespace-pre`); the long view-only label must, at 375 px.
+// The library's button text never wraps (`whitespace-pre`); with enlarged text the label must, at 375 px.
 const BUTTON_CLASS = "h-auto max-w-full self-start [&_p]:whitespace-normal";
 // From `sm` the submit button and the Order select share a line, centred on each other. A grid, not a wrapping flex row:
-// a wrapping row breaks at the long view-only label's unwrapped width and would push the select to a line of its own,
-// while the grid's first column makes that label wrap inside the button. A submit control's sentence or notice spans the
-// line below. Without the select, the control keeps its own column.
+// a wrapping row breaks at the label's unwrapped width and would push the select to a line of its own, while the grid's
+// first column makes the label wrap inside the button. A submit control's sentence or notice spans the line below.
+// Without the select, the control keeps its own column.
 const ROW_CLASS = "flex min-w-0 flex-col gap-4 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center";
 const ROW_BUTTON_CLASS = `${BUTTON_CLASS} sm:self-center sm:justify-self-start`;
 const ROW_CONTROL_CLASS = "sm:contents";
@@ -146,12 +146,7 @@ function SubmitControlView({ dispute, control, layout }: { readonly dispute: Cas
         </BelowRow>
       );
     case "view-only":
-      return (
-        <div className={`flex min-w-0 flex-col gap-2 ${layout.control}`}>
-          <Button text="Go to Arbitrable Application to Submit Evidence" className={layout.button} isDisabled />
-          <p className={`text-sm text-klerosUIComponentsSecondaryText ${layout.below}`}>{EVIDENCE_NOT_ACCEPTED}</p>
-        </div>
-      );
+      return <p className="text-sm text-klerosUIComponentsSecondaryText">{EVIDENCE_NOT_ACCEPTED}</p>;
     case "available":
       return <SubmitEvidence context={control.context} chainId={dispute.chainId} disputeId={dispute.disputeId} layout={layout} />;
   }
