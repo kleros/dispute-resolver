@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { redirectTarget } from "../page/rpcRedirect";
 import { buildRpcRedirects } from "./rpcRedirects";
 
 describe("buildRpcRedirects", () => {
@@ -7,7 +8,7 @@ describe("buildRpcRedirects", () => {
     expect(rules.map((rule) => rule.chainId).sort((a, b) => a - b)).toEqual([300, 324]);
   });
 
-  it("covers exactly the Infura networks of the configured chains", () => {
+  it("covers exactly the Infura networks and the public Gnosis RPC of the configured chains", () => {
     const rules = buildRpcRedirects({
       REACT_APP_WEB3_PROVIDER_URL: "https://rpc.example/1",
       REACT_APP_WEB3_SEPOLIA_PROVIDER_URL: "https://rpc.example/11155111",
@@ -35,14 +36,16 @@ describe("buildRpcRedirects", () => {
       "unichain-sepolia.infura.io": 1301,
       "zksync-mainnet.infura.io": 324,
       "zksync-sepolia.infura.io": 300,
+      "rpc.gnosischain.com": 100,
     });
-    expect(rules.every((rule) => rule.pathPrefix === "/v3/")).toBe(true);
+    expect(rules.filter((rule) => rule.host.endsWith(".infura.io")).every((rule) => rule.pathPrefix === "/v3/")).toBe(true);
+    expect(redirectTarget(rules, "https://rpc.gnosischain.com")).toBe("https://rpc.example/100");
     expect(rules.find((rule) => rule.chainId === 1)?.target).toBe("https://rpc.example/1");
     expect(rules.find((rule) => rule.chainId === 324)?.target).toBe("https://mainnet.era.zksync.io");
   });
 
   it("emits no rule whose target is not https, which the https runner could not reach", () => {
-    const rules = buildRpcRedirects({ REACT_APP_WEB3_PROVIDER_URL: "http://localhost:8545" });
-    expect(rules.find((rule) => rule.chainId === 1)).toBeUndefined();
+    const rules = buildRpcRedirects({ REACT_APP_WEB3_PROVIDER_URL: "http://localhost:8545", REACT_APP_WEB3_XDAI_PROVIDER_URL: "http://localhost:8546" });
+    expect(rules.map((rule) => rule.chainId).sort((a, b) => a - b)).toEqual([300, 324]);
   });
 });

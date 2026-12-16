@@ -23,7 +23,8 @@ export const DEFAULT_SCRIPT_CID = "QmZZHwVaXWtvChdFPG4UeXStKaC9aHamwQkNTEAfRmT2F
 const MAINNET: readonly CidPath[] = [
   DEFAULT_SCRIPT_CID,
   "QmX9qwsueTCvL7CRVi35BTTh3knDGCg9TFDqn25vth4Tf1", // Kleros Governor
-  "QmdpXXmNxmdmLqZCabRUC9bZ65c2BN54EuUTRi5SdtiHQ4", // PoH and FORK DAO Governors
+  "QmdpXXmNxmdmLqZCabRUC9bZ65c2BN54EuUTRi5SdtiHQ4", // PoH Governor
+  "Qmb9Mz1H5xPh9Mz8cVSAQzFJvCq2mXojjUJQFdiQpY1ak3/bundle.js", // UBI Governor
   "QmchWC6L3dT23wwQiJJLWCeS1EDnDYrLcYat93C4Lm4P4E/linguo-dynamic-script.js", // Linguo
   "QmQGMR6MyC851poYVyBfGthzmCdvTuRFKp1UDB19p89Gcn/bundle.js", // Reality.eth
   "QmWWsDmvjhR9UVRgkcG75vAKzfK3vB85EkZzudnaxwfAWr/bundle.js", // Reality.eth
@@ -42,7 +43,8 @@ const MAINNET: readonly CidPath[] = [
 
 const GNOSIS: readonly CidPath[] = [
   DEFAULT_SCRIPT_CID,
-  "QmdpXXmNxmdmLqZCabRUC9bZ65c2BN54EuUTRi5SdtiHQ4", // Governors
+  "QmdpXXmNxmdmLqZCabRUC9bZ65c2BN54EuUTRi5SdtiHQ4", // PoH Governor, named by Gnosis dispute 115
+  "QmTUbBoRaQWNK3FLq6sBHyCXrvhvpUzTtmM4HJW2s2ToDX", // FORK DAO Governor
   "QmPAHCRtSU844fdjNoEws8AgTpzzwsYwMF2wydtpvXAcoZ/linguo-script.js", // Linguo
   "QmWWsDmvjhR9UVRgkcG75vAKzfK3vB85EkZzudnaxwfAWr/bundle.js", // Reality.eth
   "QmRnwMuc7kGipQkjzPY9jhcttRhebPRYwEvBVGTjmkMwe9", // Reality.eth
