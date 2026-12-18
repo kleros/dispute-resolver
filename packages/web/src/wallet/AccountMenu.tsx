@@ -51,6 +51,18 @@ function AccountPanel({ id, rootRef, panelRef, closing, onClose, address, wallet
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [closing, onClose]);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (closing || root === null) return undefined;
+    // Focus that leaves the window has no related target, and the panel stays open for the user's return.
+    const closeOnFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && !root.contains(event.relatedTarget)) closeKeepingFocus();
+    };
+    root.addEventListener("focusout", closeOnFocusOut);
+    return () => {
+      root.removeEventListener("focusout", closeOnFocusOut);
+    };
+  }, [closing, closeKeepingFocus, rootRef]);
 
   return (
     <dialog ref={panelRef} id={id} open aria-label="Account" data-origin="top-right" className={`${PANEL_CLASS} ${closing ? DROPDOWN_CLOSING_CLASS : DROPDOWN_OPEN_CLASS}`}>

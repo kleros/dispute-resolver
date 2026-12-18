@@ -239,6 +239,15 @@ describe("PageFrame header", () => {
     expect(pill.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("on a page with no status the header's polite status row is empty and the scroll padding gets no status height", () => {
+    renderWithProviders(<Screen />, { path: "/100/ongoing", frame: "page" });
+    const row = within(header()).getByRole("status");
+    expect(row).toBeEmptyDOMElement();
+    expect(row).toHaveAttribute("aria-live", "polite");
+    expect(row).toHaveAttribute("aria-atomic", "true");
+    expect(document.documentElement.style.getPropertyValue("--dr-change-bar")).toBe("");
+  });
+
   it("the closing menu panel stays inert, with its scrim, until its animation ends and it hides, and animates nothing from xl", async () => {
     const user = userEvent.setup();
     renderWithProviders(<Screen />, { path: "/1/ongoing", frame: "page" });

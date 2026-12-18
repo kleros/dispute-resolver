@@ -5,7 +5,7 @@ import { toRegistryAddress } from "../registry";
 import { describeError, getLogsChunked } from "../rpc";
 import type { Address, Outcome, ReadClient } from "../types";
 import { fail, succeed } from "../outcome";
-import type { DisputeEventResult, EvidenceLog, MetaEvidenceEventResult } from "./types";
+import type { DisputeEventResult, EvidenceLog, EvidenceScan, MetaEvidenceEventResult } from "./types";
 
 const DISPUTE_EVENT = getAbiItem({ abi: erc1497Abi, name: "Dispute" });
 const META_EVIDENCE_EVENT = getAbiItem({ abi: erc1497Abi, name: "MetaEvidence" });
@@ -99,7 +99,7 @@ export async function readMetaEvidenceEvent(request: Omit<ScanRequest, "arbitrat
  * A block window whose answer is too large is read again in smaller pieces; a single block still refused, or any other
  * failed read, rejects.
  */
-export async function scanEvidenceLogs(request: ScanRequest & { readonly evidenceGroupId: bigint }): Promise<EvidenceLog[]> {
+async function scanLogs(request: ScanRequest & { readonly evidenceGroupId: bigint }): Promise<EvidenceScan> {
   const { client, signal } = request;
   signal?.throwIfAborted();
   const head = await client.getBlockNumber();
@@ -114,10 +114,24 @@ export async function scanEvidenceLogs(request: ScanRequest & { readonly evidenc
     },
     { signal, splitCrowdedWindows: true },
   );
-  return raw.map((log) => {
+  const logs = raw.map((log) => {
     const evidenceUri = log.args._evidence;
     const party = log.args._party === undefined ? null : toRegistryAddress(log.args._party);
     const decoded = evidenceUri === undefined || party === null ? null : { evidenceUri, submitter: party };
     return { blockNumber: log.blockNumber, logIndex: log.logIndex, transactionHash: log.transactionHash, party, decoded };
   });
+  return { logs, readTo: head };
+}
+
+export async function scanEvidenceLogs(request: ScanRequest & { readonly evidenceGroupId: bigint }): Promise<readonly EvidenceLog[]> {
+  return (await scanLogs(request)).logs;
+}
+
+/** The same scan as `scanEvidenceLogs`, with the head it read to. Never rejects: a failed or aborted read is `rpc-error`. */
+export async function readEvidenceLogs(request: ScanRequest & { readonly evidenceGroupId: bigint }): Promise<Outcome<EvidenceScan>> {
+  try {
+    return succeed(await scanLogs(request));
+  } catch (error) {
+    return fail("rpc-error", `Could not read the evidence: ${describeError(error)}`);
+  }
 }

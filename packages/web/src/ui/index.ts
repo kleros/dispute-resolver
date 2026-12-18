@@ -11,7 +11,7 @@ export { CHIP_STATUS, EYEBROW, FACT, FACT_LEAD, FACT_SMALL, LABEL, PAGE_TITLE, P
 export { Identicon } from "./Identicon";
 export { Notice } from "./Notice";
 export { PageMessage } from "./PageMessage";
-export { PeriodBadge } from "./PeriodBadge";
+export { PeriodBadge, periodLabel } from "./PeriodBadge";
 export { RetryButton } from "./RetryButton";
 export { periodColorVar } from "./periodColor";
 export { SectionBoundary } from "./SectionBoundary";
@@ -40,3 +40,4 @@ export {
   useRevealIn,
   type PresencePhase,
 } from "./motion";
+export { PageStatus, PageStatusProvider, PageStatusSlot, usePageStatusCovered } from "./pageStatus";

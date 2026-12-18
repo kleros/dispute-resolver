@@ -510,15 +510,22 @@
   /*
    * The sticky header is two rows on phones (the 4rem brand row, then the network and wallet row with its padding) and
    * one 4rem row from lg, which the library's theme sets at 56.25rem; focusing or scrolling to an element leaves it and
-   * its 2 px ring (offset 2 px) below the bar, in whichever element scrolls the page: the root, or the page scroller's
-   * content wrapper (shell/PageScroller.tsx).
+   * its 2 px ring (offset 2 px) below the bar, and below the header's status row while it shows a status (its height, set
+   * by ui/pageStatus.tsx), in whichever element scrolls the page: the root, or the page scroller's content wrapper
+   * (shell/PageScroller.tsx).
+   *
+   * Where the header with a status would take more than half the window (large text, a zoomed page, a phone on its side),
+   * the header lets go of its rows above the status row: they scroll away with the page and only the status stays stuck.
+   * --dr-header-let-go is the height of those rows then and 0 otherwise; the factor turns the overshoot into a switch.
+   * The half is of the small viewport, which a phone's sliding address bar does not change, so a scroll never flips it.
    */
   html,
   .dr-page-scroller > .simplebar-wrapper > .simplebar-mask > .simplebar-offset > .simplebar-content-wrapper {
-    scroll-padding-top: calc(7.5rem + 8px);
+    --dr-header-let-go: clamp(0px, (var(--dr-status-top, 0px) + var(--dr-change-bar, 0px) - 50svh) * 9999, var(--dr-status-top, 0px));
+    scroll-padding-top: calc(max(7.5rem - var(--dr-header-let-go), 0px) + 8px + var(--dr-change-bar, 0px));
 
     @variant lg {
-      scroll-padding-top: calc(4rem + 8px);
+      scroll-padding-top: calc(max(4rem - var(--dr-header-let-go), 0px) + 8px + var(--dr-change-bar, 0px));
     }
   }
 
@@ -693,6 +700,11 @@
 }
 
 .dr-page-scroller > .simplebar-wrapper > .simplebar-mask > .simplebar-offset > .simplebar-content-wrapper:focus-visible {
+  outline: none;
+}
+
+/* Main holds the focus only after the case page's change bar closed under it (pages/case/ChangeBar.tsx), so draws no ring. */
+main:focus-visible {
   outline: none;
 }
 

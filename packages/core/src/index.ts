@@ -35,6 +35,7 @@ export {
   loadEvidenceEntry,
   loadEvidencePage,
   readDisputeEvent,
+  readEvidenceLogs,
   readMetaEvidenceEvent,
 } from "./evidence";
 export {

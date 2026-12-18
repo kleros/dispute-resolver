@@ -140,6 +140,44 @@ describe("WalletControl", () => {
     expectAccountPanelClosed();
   });
 
+  it("Tab out of the account panel closes it and leaves the focus where it went, while Tab inside it keeps it open", async () => {
+    const wallet = await createConnectedTestWallet();
+    render(
+      <>
+        <WalletControl chain={testPageChain(1).chain} />
+        <button type="button">Next</button>
+      </>,
+      { wrapper: walletWrapper(wallet) },
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^Account / }));
+    await user.tab();
+    expect(screen.getByRole("dialog", { name: "Account" })).not.toHaveAttribute("inert");
+
+    act(() => {
+      screen.getByRole("button", { name: "Disconnect" }).focus();
+    });
+    await user.tab();
+
+    expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
+    expectAccountPanelClosed();
+  });
+
+  it("the account panel stays open while the focus leaves the window", async () => {
+    const wallet = await createConnectedTestWallet();
+    render(<WalletControl chain={testPageChain(1).chain} />, { wrapper: walletWrapper(wallet) });
+    await userEvent.click(screen.getByRole("button", { name: /^Account / }));
+
+    const disconnect = screen.getByRole("button", { name: "Disconnect" });
+    act(() => {
+      disconnect.focus();
+      disconnect.blur();
+    });
+
+    expect(document.body).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Account" })).not.toHaveAttribute("inert");
+  });
+
   it("names the control while the wallet connects, though the library hides the button's text while loading", () => {
     render(<WalletControl chain={testPageChain(1).chain} />, { wrapper: walletWrapper(createTestWallet({ pendingReconnect: true })) });
     const button = screen.getByRole("button", { name: "Connecting" });

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { Link, NavLink } from "react-router";
 import { paths, type ResolvedChain } from "../routing";
-import { ICON_SWAP_CLASS, ICON_SWAP_HIDDEN, ICON_SWAP_SHOWN, useMediaQuery, useOutsidePress, usePresence, XL_MEDIA_QUERY, type PresencePhase } from "../ui";
+import { ICON_SWAP_CLASS, ICON_SWAP_HIDDEN, ICON_SWAP_SHOWN, PageStatusSlot, useMediaQuery, useOutsidePress, usePresence, XL_MEDIA_QUERY, type PresencePhase } from "../ui";
 import { WalletControl } from "../wallet";
 import { BrandLogo } from "./BrandLogo";
 import { ChainSwitcher } from "./ChainSwitcher";
@@ -34,6 +34,13 @@ function panelClass(phase: PresencePhase): string {
   return `flex ${PANEL_CLASS} ${phase === "open" ? PANEL_OPEN_CLASS : PANEL_CLOSING_CLASS}`;
 }
 
+/**
+ * The page's ring colour again: the status sits on its own surface, not on the bar's. Its inset shows only once it holds a
+ * status. The row opens like an accordion when a status arrives, so the page below slides down instead of jumping.
+ */
+const HEADER_STATUS =
+  "[--dr-focus:var(--klerosUIComponentsPrimaryBlue)] grid grid-rows-[1fr] not-empty:pb-3 not-empty:animate-[t-acc-unfold_var(--acc-expand)_var(--acc-ease)_backwards] *:min-h-0 *:overflow-hidden *:animate-[t-acc-in_var(--acc-expand)_var(--acc-ease)_backwards] motion-reduce:not-empty:animate-none motion-reduce:*:animate-none";
+
 const NAV_LINKS = [
   ["ongoing", "Ongoing Disputes"],
   ["cases", "Case Lookup"],
@@ -47,7 +54,9 @@ function navLinkClass({ isActive }: { readonly isActive: boolean }): string {
 /**
  * Stacks under the library's modal overlay (z-20): where the document scrolls, a higher bar would stay pressable over an
  * open modal and hide its top. Every link is built from the resolved chain, so error screens never link to `/undefined`.
- * Printed it is relative: Chromium prints a sticky box moved down by the scroll offset it had on screen.
+ * Printed it is relative: Chromium prints a sticky box moved down by the scroll offset it had on screen. Its top is
+ * negative while the rows above the status row are let go (index.css), so they leave the window and the status stays;
+ * a focus ring in those rows sticks them again, or the control a keyboard reached would sit above the window.
  */
 export function Header({ resolvedChain }: HeaderProps) {
   const { chainId, chain } = resolvedChain.page;
@@ -56,7 +65,9 @@ export function Header({ resolvedChain }: HeaderProps) {
   const panelId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const barRowRef = useRef<HTMLDivElement>(null);
+  const bandRef = useRef<HTMLDivElement>(null);
   const inlineNav = useMediaQuery(XL_MEDIA_QUERY);
+  const drawerOver = phase !== "closed" && !inlineNav;
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -83,9 +94,9 @@ export function Header({ resolvedChain }: HeaderProps) {
           className={`fixed inset-0 z-5 bg-black/30 lg:hidden print:hidden ${menuOpen ? "animate-t-overlay-in" : "pointer-events-none animate-t-overlay-out"}`}
         />
       )}
-      <header className={`sticky top-0 z-10 print:relative ${BAR_SURFACE}`}>
+      <header className={`sticky -top-(--dr-header-let-go) z-10 has-[:focus-visible:not([role=status]_*)]:top-0 print:relative print:top-0 ${BAR_SURFACE}`}>
         <div className={GUTTER}>
-          <div ref={barRowRef} className={`${CONTENT} relative flex flex-wrap items-center gap-x-3 lg:h-16 lg:flex-nowrap lg:gap-8`}>
+          <div ref={barRowRef} className={`${CONTENT} relative z-1 flex flex-wrap items-center gap-x-3 lg:h-16 lg:flex-nowrap lg:gap-8`}>
             <Link to={paths.chainRoot(chainId)} onClick={close} className={`order-1 inline-flex h-16 shrink-0 items-center ${BAR_FOCUS}`}>
               <BrandLogo />
             </Link>
@@ -96,8 +107,13 @@ export function Header({ resolvedChain }: HeaderProps) {
               aria-expanded={menuOpen}
               aria-controls={panelId}
               onClick={() => {
-                if (menuOpen) close();
-                else openMenu();
+                if (menuOpen) {
+                  close();
+                  return;
+                }
+                openMenu();
+                // Safari's pointer press leaves the focus where it was; on the status band the drawer hides, a key would still press it.
+                if (bandRef.current?.contains(document.activeElement) === true) toggleRef.current?.focus();
               }}
               className={`order-2 ml-auto inline-flex size-11 shrink-0 items-center justify-center lg:order-3 lg:ml-0 xl:hidden ${BAR_FOCUS}`}
             >
@@ -129,6 +145,11 @@ export function Header({ resolvedChain }: HeaderProps) {
               </div>
             </div>
           </div>
+        </div>
+        {/* The open drawer hangs from the bar row over this band and is rarely as tall, so the band keeps its room and
+            shows nothing until the drawer closes. */}
+        <div ref={bandRef} className={`${GUTTER} print:hidden ${drawerOver ? "pointer-events-none opacity-0" : ""}`}>
+          <PageStatusSlot covered={drawerOver} className={`${CONTENT} ${HEADER_STATUS}`} />
         </div>
       </header>
     </>

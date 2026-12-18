@@ -8,12 +8,13 @@ import {
   type BehaviorOverride,
   type DisputeEvent,
   type DisputeEventResult,
+  type AppealPanel,
   type DisputeReads,
   type FamilyDetection,
   type ReadClient,
 } from "@dispute-resolver/core";
 import { useProductFunding, useProductRecognised } from "./appealHooks";
-import { executedRulingFrom, useAppealReads, type AppealPlan } from "./caseAppealReads";
+import { executedRulingFrom, useAppealReads, type AppealPlan, type CaseAppealReads } from "./caseAppealReads";
 import {
   assembleAppeal,
   assembleDecision,
@@ -28,7 +29,7 @@ import { useCoreDeps } from "./context";
 import { useDisputeDetails, useDisputeEvent, useDisputeLookup, useEvidence, useExecutedRuling, useFamily, useMetaEvidence, type FoundDispute } from "./disputeHooks";
 import { useCourts } from "./ongoingHooks";
 import { LOADING, fromOutcome, noRpcError, ready, unavailableFrom, valueOf } from "./sectionData";
-import type { CaseData, CaseDispute, FoundLookup, SectionData } from "./types";
+import type { CaseData, CaseDispute, FoundLookup, SectionData, ShownFunding } from "./types";
 
 function foundEvent(event: SectionData<DisputeEventResult>): DisputeEvent | undefined {
   return event.status === "ready" && event.value.status === "found" ? event.value.event : undefined;
@@ -68,6 +69,18 @@ function appealPlan(
     decisions,
     disputeStartBlock: event?.blockNumber ?? evidenceScanStart(chain),
   });
+}
+
+/**
+ * Without the Dispute event (no evidence group) round 0 starts at the arbitrator's scan start, too many blocks to read
+ * again at every check, so only a round that starts at an appeal decision is offered then.
+ */
+function shownFunding(panel: SectionData<AppealPanel>, appeal: CaseAppealReads, plan: SectionData<AppealPlan>): ShownFunding | null {
+  const { funding, readFunding } = appeal;
+  if (panel.status !== "ready" || panel.value.kind !== "crowdfunding" || funding?.status !== "ready" || readFunding === null || plan.status !== "ready") return null;
+  const { context, decisions } = plan.value;
+  const fromDecision = decisions.status === "ready" && decisions.value.length > 0;
+  return context.evidenceGroupId === undefined && !fromDecision ? null : { shown: funding.value, read: readFunding };
 }
 
 function executedRulingStart(
@@ -115,7 +128,7 @@ export function useCase(chainId: number, disputeId: bigint | null, account?: Add
   if (disputeId === null) return { status: "no-id", chainId };
 
   const detailsRecord = details.status === "ready" ? details.value.dispute : null;
-  const base = { status: "dispute", chainId, disputeId, lookup, courts, detailsRecord } as const;
+  const base = { status: "dispute", chainId, disputeId, lookup, courts, detailsRecord, roundFunding: null } as const;
   if (lookup.status !== "ready") return { ...base, ...everySection(lookup) };
   if (lookup.value.status !== "found") {
     const error = lookupError(lookup.value, disputeId);
@@ -123,15 +136,17 @@ export function useCase(chainId: number, disputeId: bigint | null, account?: Add
   }
 
   const reads: FoundCaseReads = { lookup: lookup.value, family, rules, metaEvidence, courts, details, appeal, executed, productFunding, productRecognised, override, readClient };
+  const appealSections = assembleAppeal(reads);
   return {
     ...base,
+    roundFunding: shownFunding(appealSections.appealPanel, appeal, plan),
     view: assembleView(reads),
     family,
     metaEvidence,
     disputeEvent,
     evidence,
     appealDecisions: appealDecisionsOf(details),
-    ...assembleAppeal(reads),
+    ...appealSections,
     decision: assembleDecision(reads),
     write: assembleWriteContext(reads),
   };

@@ -1,6 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { disputeKeyPrefix, queryKeys } from "./queryKeys";
+import { IDLE_KEY, disputeKeyPrefix, queryKeys } from "./queryKeys";
 import type { RefreshScope } from "./types";
 
 type RefreshedRead = Parameters<typeof disputeKeyPrefix>[0] | "chainTime";
@@ -34,4 +34,9 @@ export function useCaseRefresh(chainId: number, disputeId: bigint): (scope: Refr
     },
     [client, chainId, disputeId],
   );
+}
+
+/** Whether the page's own `kind` reads of the dispute are running, the refresh after the user's own write included. */
+export function useRefreshing(kind: "evidence" | "funding", dispute: { readonly chainId: number; readonly disputeId: bigint } | null): boolean {
+  return useIsFetching({ queryKey: dispute === null ? IDLE_KEY : disputeKeyPrefix(kind, dispute.chainId, dispute.disputeId) }) > 0;
 }

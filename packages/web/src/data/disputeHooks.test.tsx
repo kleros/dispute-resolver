@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDeps, createTestQueryClient, dataWrapper, testBinding, testDisputeEvent, testEvidenceList, testFamily, testOkMetaEvidence } from "../test/data";
 import { EVIDENCE_FETCH_TIMEOUT_MS } from "./constants";
-import { useEvidence, useFamily, useMetaEvidence } from "./disputeHooks";
+import { useEvidence, useEvidenceLogsNow, useFamily, useMetaEvidence } from "./disputeHooks";
 import { metaEvidenceStaleTime } from "./metaEvidenceQuery";
 import { queryKeys } from "./queryKeys";
 import { ready } from "./sectionData";
@@ -70,6 +70,30 @@ describe("dispute hooks", () => {
     await act(() => client.invalidateQueries({ queryKey: queryKeys.evidence(1, 9n, BINDING.arbitrated, FOUND_EVENT.event.evidenceGroupId) }));
     expect(core.loadEvidence).toHaveBeenCalledTimes(2);
     expect(vi.mocked(core.loadEvidence).mock.calls[1]?.[0].page).toEqual({ order: "oldest", page: 2 });
+  });
+
+  it("reads the evidence group's logs at the call on the chain's read client, outside the evidence query", async () => {
+    const scan = { ok: true, value: { logs: [], readTo: 900n } } as const;
+    vi.mocked(core.readEvidenceLogs).mockResolvedValue(scan);
+    const deps = createTestDeps();
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useEvidenceLogsNow(), { wrapper: dataWrapper({ deps, client }) });
+    const request = { arbitrable: BINDING.arbitrated, arbitrator: BINDING.arbitrator, evidenceGroupId: 3n, fromBlock: 837n };
+
+    await expect(result.current(1, request)).resolves.toBe(scan);
+
+    expect(core.readEvidenceLogs).toHaveBeenCalledExactlyOnceWith({ ...request, client: deps.getReadClient(1) });
+    expect(client.getQueryCache().getAll()).toEqual([]);
+  });
+
+  it("an evidence log read on a chain without a read client fails without reading", async () => {
+    const { result } = renderHook(() => useEvidenceLogsNow(), { wrapper: dataWrapper({ deps: createTestDeps({ unconfiguredChains: [1] }) }) });
+
+    await expect(result.current(1, { arbitrable: BINDING.arbitrated, arbitrator: BINDING.arbitrator, evidenceGroupId: 3n, fromBlock: 0n })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "no-rpc" },
+    });
+    expect(core.readEvidenceLogs).not.toHaveBeenCalled();
   });
 
   it("detects the family through the chain's configured read client and the session cache", async () => {

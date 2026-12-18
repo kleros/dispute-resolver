@@ -296,6 +296,20 @@ describe("the page scroller's overrides of the library", () => {
     expect(printed.filter((rule) => rule.body.includes("!important")).map((rule) => rule.selector)).toEqual([]);
   });
 
+  it("the root and the content wrapper each add the case page's change bar, while it shows, to the room they leave under the header, on phones and from lg", () => {
+    for (const selector of ["html", CONTENT_WRAPPER]) {
+      expect(appRuleDeclaring(selector, "scroll-padding-top").body.match(/scroll-padding-top: calc\([^;]*\+ var\(--dr-change-bar, 0px\)\)/g)).toHaveLength(2);
+    }
+  });
+
+  it("the root and the content wrapper each let the header's rows go once rows and status pass half the small viewport, and leave no room for the rows let go, on phones and from lg", () => {
+    for (const selector of ["html", CONTENT_WRAPPER]) {
+      const { body } = appRuleDeclaring(selector, "scroll-padding-top");
+      expect(declared(body, "--dr-header-let-go")).toBe("clamp(0px, (var(--dr-status-top, 0px) + var(--dr-change-bar, 0px) - 50svh) * 9999, var(--dr-status-top, 0px))");
+      expect(body.match(/scroll-padding-top: calc\(max\([\d.]+rem - var\(--dr-header-let-go\), 0px\) \+/g)).toHaveLength(2);
+    }
+  });
+
   it("SimpleBar insets the thumb 2 px inside the track on each side and rounds it, which leaves a 6 px pill in the 10 px track", () => {
     const sides = rules(SIMPLEBAR_CSS).find((rule) => rule.selector === ".simplebar-scrollbar:before");
     const ends = rules(SIMPLEBAR_CSS).find((rule) => rule.selector === ".simplebar-track.simplebar-vertical .simplebar-scrollbar:before");
