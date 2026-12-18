@@ -1,7 +1,7 @@
 import { explorerAddressUrl } from "@dispute-resolver/core";
 import { useChainClockOffset } from "../data";
 import type { FrameProps, ResolvedChain } from "../routing";
-import { ChainClockProvider } from "../ui";
+import { ChainClockProvider, PageStatusProvider } from "../ui";
 import { SmartContractWalletWarning, useWallet } from "../wallet";
 import { Footer, type FooterExplorerLink } from "./Footer";
 import { Header } from "./Header";
@@ -23,23 +23,25 @@ export function PageFrame({ resolvedChain, children }: FrameProps) {
   const chainClockOffsetMs = useChainClockOffset(resolvedChain.kind === "page" ? chainId : null);
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <Header resolvedChain={resolvedChain} />
-      {connected ? (
-        <div className={GUTTER}>
-          <div className={`${CONTENT} [&>*]:pt-4`}>
-            <SmartContractWalletWarning chainId={chainId} />
+    <PageStatusProvider>
+      <div className="flex min-h-dvh flex-col">
+        <Header resolvedChain={resolvedChain} />
+        {connected ? (
+          <div className={GUTTER}>
+            <div className={`${CONTENT} [&>*]:pt-4`}>
+              <SmartContractWalletWarning chainId={chainId} />
+            </div>
           </div>
-        </div>
-      ) : (
-        <ViewOnlyBanner />
-      )}
-      <main className={`flex w-full flex-1 flex-col ${GUTTER}`}>
-        <div className={`${CONTENT} flex flex-1 flex-col py-6 lg:py-8`}>
-          <ChainClockProvider offsetMs={chainClockOffsetMs}>{children}</ChainClockProvider>
-        </div>
-      </main>
-      <Footer chainLabel={isUnsupportedNetwork(resolvedChain) ? UNSUPPORTED_NETWORK_LABEL : chain.name} explorer={explorerLink(resolvedChain)} />
-    </div>
+        ) : (
+          <ViewOnlyBanner />
+        )}
+        <main className={`flex w-full flex-1 flex-col ${GUTTER}`}>
+          <div className={`${CONTENT} flex flex-1 flex-col py-6 lg:py-8`}>
+            <ChainClockProvider offsetMs={chainClockOffsetMs}>{children}</ChainClockProvider>
+          </div>
+        </main>
+        <Footer chainLabel={isUnsupportedNetwork(resolvedChain) ? UNSUPPORTED_NETWORK_LABEL : chain.name} explorer={explorerLink(resolvedChain)} />
+      </div>
+    </PageStatusProvider>
   );
 }

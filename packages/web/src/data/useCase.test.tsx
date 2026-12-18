@@ -21,7 +21,7 @@ import {
 } from "../test/data";
 import { useChainClockOffset } from "./chainTime";
 import { queryKeys } from "./queryKeys";
-import type { CaseData, CaseDispute, CoreDeps } from "./types";
+import type { CaseData, CaseDispute, CoreDeps, ShownFunding } from "./types";
 import { useCase } from "./useCase";
 import { useCaseRefresh } from "./useCaseRefresh";
 
@@ -94,6 +94,11 @@ async function settledCase(result: { readonly current: CaseData }): Promise<Case
     expect(current.evidence.status).not.toBe("loading");
   });
   return caseDispute(result.current);
+}
+
+function shownFunding(data: CaseData): ShownFunding | null {
+  if (data.status !== "dispute") throw new Error("expected a dispute");
+  return data.roundFunding;
 }
 
 beforeEach(() => {
@@ -425,6 +430,65 @@ describe("useCase", () => {
     });
     expect(vi.mocked(core.lookupDispute).mock.calls[0]?.[0].client).toBeUndefined();
     expect(caseDispute(result.current).family).toMatchObject({ status: "unavailable", error: { code: "no-rpc" } });
+  });
+});
+
+describe("useCase: the round funding a watcher can read again", () => {
+  it("crowdfunding cards offer the funding they show and a read of the same round from the same block, which leaves the page's funding query alone", async () => {
+    programReads(3);
+    const client = createTestQueryClient();
+    const { result } = renderCase(1n, { client });
+    await settledCase(result);
+    const offered = shownFunding(result.current);
+    if (offered === null) throw new Error("No round funding was offered.");
+    expect(offered.shown).toEqual({ round: 1n, contributions: [], fundedRulings: [] });
+    const fundingKey = queryKeys.funding(1, 1n, 1n, 500n, 3n);
+    const held = client.getQueryData(fundingKey);
+    const grown = { round: 1n, contributions: [{ ruling: 1n, amount: 5n }], fundedRulings: [] };
+    vi.mocked(core.readRoundFunding).mockResolvedValue({ ok: true, value: grown });
+
+    await expect(offered.read()).resolves.toEqual({ ok: true, value: grown });
+
+    expect(vi.mocked(core.readRoundFunding).mock.lastCall).toEqual([expect.objectContaining({ localId: { kind: "local-id", value: 7n }, evidenceGroupId: 3n }), 1n, 500n]);
+    expect(client.getQueryData(fundingKey)).toBe(held);
+    expect(shownFunding(result.current)?.shown).toEqual({ round: 1n, contributions: [], fundedRulings: [] });
+  });
+
+  it.each<{ readonly when: string; readonly period: Period; readonly program?: () => void }>([
+    { when: "before the appeal period", period: 0 },
+    { when: "for an arbitrable that does not crowdfund", period: 3, program: () => vi.mocked(core.detectFamily).mockResolvedValue(escrowFamily) },
+    {
+      when: "while the round's funding read failed",
+      period: 3,
+      program: () => vi.mocked(core.readRoundFunding).mockResolvedValue({ ok: false, error: { code: "rpc-error", message: "logs refused" } }),
+    },
+    {
+      when: "without the Dispute event for round 0, which would be scanned from the arbitrator's start",
+      period: 3,
+      program: () => {
+        vi.mocked(core.readDisputeEvent).mockResolvedValue({ ok: true, value: { status: "not-found" } });
+        vi.mocked(core.readDisputeDetails).mockImplementation((_context, found) => Promise.resolve(testDetails({ status: "found", ...found }, { appealInfo: APPEAL_INFO })));
+      },
+    },
+  ])("no round funding is offered $when", async ({ period, program }) => {
+    programReads(period);
+    program?.();
+    const { result } = renderCase(1n);
+    await settledCase(result);
+    expect(shownFunding(result.current)).toBeNull();
+  });
+
+  it("without the Dispute event, the funding of a round that starts at an appeal decision is offered, read from that decision's block", async () => {
+    programReads(3);
+    vi.mocked(core.readDisputeEvent).mockResolvedValue({ ok: true, value: { status: "not-found" } });
+    const { result } = renderCase(1n);
+    await settledCase(result);
+    const offered = shownFunding(result.current);
+    if (offered === null) throw new Error("No round funding was offered.");
+
+    await offered.read();
+
+    expect(vi.mocked(core.readRoundFunding).mock.lastCall).toEqual([expect.objectContaining({ evidenceGroupId: undefined }), 1n, 500n]);
   });
 });
 

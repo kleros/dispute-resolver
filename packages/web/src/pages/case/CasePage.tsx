@@ -1,4 +1,4 @@
-import { parseDisputeId, type ChainConfig } from "@dispute-resolver/core";
+import { parseDisputeId, type ArbitratedBinding, type ChainConfig } from "@dispute-resolver/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { foundLookup, queryKeys, useCase, type CaseData, type CaseDispute } from "../../data";
@@ -6,7 +6,8 @@ import { usePageChain } from "../../routing";
 import { useWallet } from "../../wallet";
 import { DisputeSections } from "./DisputeSections";
 import { NoArbitratorMessage, NoDisputeMessage, NotFoundMessage, PendingSearch, UnavailableMessage } from "./PageStates";
-import { ReloadOnReturn, type ShownDispute } from "./ReloadOnReturn";
+import type { ShownDispute } from "./changeMarks";
+import { ReloadOnReturn } from "./ReloadOnReturn";
 import { SearchBox } from "./SearchBox";
 import { useBoundaryRetries, type BoundaryRetries } from "./useBoundaryRetries";
 import { useDisputeSearch } from "./useDisputeSearch";
@@ -61,11 +62,19 @@ function PlaceholderState({ placeholder, chainId, chainName }: PlaceholderStateP
   }
 }
 
+function shownEvidence({ evidence, disputeEvent }: CaseDispute, binding: ArbitratedBinding): ShownDispute["evidence"] {
+  if (evidence.status !== "ready" || disputeEvent.status !== "ready" || disputeEvent.value.status !== "found") return null;
+  const { evidenceGroupId, blockNumber } = disputeEvent.value.event;
+  return { arbitrable: binding.arbitrated, arbitrator: binding.arbitrator, evidenceGroupId, disputeBlock: blockNumber, newest: evidence.value.logs.at(-1) ?? null };
+}
+
 /** `null` unless the page shows a found dispute. Search text not applied yet empties `data`, so it shows none then. */
 function shownDispute(data: CaseData): ShownDispute | null {
   if (data.status !== "dispute") return null;
   const found = foundLookup(data);
-  return found === undefined ? null : { chainId: data.chainId, disputeId: data.disputeId, lookup: found.dispute, details: data.detailsRecord };
+  if (found === undefined) return null;
+  const { chainId, disputeId, detailsRecord, roundFunding } = data;
+  return { chainId, disputeId, lookup: found.dispute, details: detailsRecord, evidence: shownEvidence(data, found.binding), funding: roundFunding };
 }
 
 /**

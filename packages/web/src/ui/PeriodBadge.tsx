@@ -33,6 +33,12 @@ function styleOf(period: Period, executed: boolean): PeriodStyle {
   return (PERIOD_STYLES as Readonly<Partial<Record<number, PeriodStyle>>>)[period] ?? UNKNOWN_PERIOD;
 }
 
+/** The badge's name of a period 0–4; `null` for any other. */
+export function periodLabel(period: Period): string | null {
+  const style = styleOf(period, false);
+  return style === UNKNOWN_PERIOD ? null : style.label;
+}
+
 const PILL_BADGE =
   "inline-flex items-center gap-2 rounded-full border border-klerosUIComponentsStroke bg-klerosUIComponentsWhiteBackground font-semibold text-klerosUIComponentsPrimaryText";
 const PILL_SIZE = { sm: "h-7 px-3 text-sm", lg: "h-9 px-4 text-base" } as const;

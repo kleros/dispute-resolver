@@ -1,5 +1,6 @@
 import {
   fundingRound,
+  readRoundFunding,
   roundStartBlock,
   roundsToScan,
   type Address,
@@ -7,7 +8,9 @@ import {
   type AppealDecisionEvent,
   type BehaviorOverride,
   type FamilyDetection,
+  type Outcome,
   type Period,
+  type RoundFunding,
 } from "@dispute-resolver/core";
 import { useMultipliers, useRoundFunding, useWithdrawable } from "./appealHooks";
 import type { AppealReads } from "./caseAssembly";
@@ -60,8 +63,17 @@ function failedReads(period: Period, state: Extract<SectionData<AppealPlan>, { s
   return { multipliers: period === 3 ? failed : null, funding: period >= 3 ? failed : null, withdraw: period === 4 ? failed : null };
 }
 
+function fundingReader(needed: boolean, context: AppealContext | undefined, rounds: RoundPlan | undefined): (() => Promise<Outcome<RoundFunding>>) | null {
+  return !needed || context === undefined || rounds === undefined ? null : () => readRoundFunding(context, rounds.fundingRound, rounds.fundingFrom);
+}
+
+export interface CaseAppealReads extends AppealReads {
+  /** Reads the funding round's funding at the call, never into the page's funding query; `null` while the page reads none. */
+  readonly readFunding: (() => Promise<Outcome<RoundFunding>>) | null;
+}
+
 /** Every hook runs on every render, disabled until its inputs exist; a read the period or family does not need is `null`. */
-export function useAppealReads(planState: SectionData<AppealPlan>, period: Period, account: Address | undefined): AppealReads {
+export function useAppealReads(planState: SectionData<AppealPlan>, period: Period, account: Address | undefined): CaseAppealReads {
   const plan = planState.status === "ready" ? planState.value : undefined;
   const needs = plan === undefined ? undefined : appealNeeds(period, plan.context.family);
   const decisions = plan?.decisions;
@@ -70,14 +82,16 @@ export function useAppealReads(planState: SectionData<AppealPlan>, period: Perio
   const multipliers = useMultipliers(plan?.context.binding.chainId ?? 0, needs?.multipliers === true ? plan?.context.family : undefined);
   const funding = useRoundFunding(needs?.funding === true ? plan?.context : undefined, rounds?.fundingRound, rounds?.fundingFrom);
   const withdraw = useWithdrawable(needs?.withdraw === true && rounds !== undefined ? plan?.context : undefined, account, rounds?.rounds ?? [], rounds?.starts ?? []);
+  const readFunding = fundingReader(needs?.funding === true, plan?.context, rounds);
 
-  if (planState.status === "loading") return { multipliers: LOADING, funding: LOADING, withdraw: LOADING };
-  if (planState.status === "unavailable") return failedReads(period, planState);
-  if (needs === undefined || decisions === undefined) return { multipliers: null, funding: null, withdraw: null };
+  if (planState.status === "loading") return { multipliers: LOADING, funding: LOADING, withdraw: LOADING, readFunding };
+  if (planState.status === "unavailable") return { ...failedReads(period, planState), readFunding };
+  if (needs === undefined || decisions === undefined) return { multipliers: null, funding: null, withdraw: null, readFunding };
   const decisionsError = decisions.status === "unavailable" ? unavailableFrom(decisions.error) : undefined;
   return {
     multipliers: needs.multipliers ? multipliers : null,
     funding: needs.funding ? (decisionsError ?? funding) : null,
     withdraw: needs.withdraw ? (decisionsError ?? withdraw) : null,
+    readFunding,
   };
 }

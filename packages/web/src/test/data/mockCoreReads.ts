@@ -18,6 +18,7 @@ export async function mockCoreReads(importOriginal: () => Promise<unknown>): Pro
     readDisputeEvent: vi.fn(),
     readMetaEvidenceEvent: vi.fn(),
     loadEvidence: vi.fn(),
+    readEvidenceLogs: vi.fn(),
     readDisputeDetails: vi.fn(),
     readExecutedRuling: vi.fn(),
     readProductFunding: vi.fn(),

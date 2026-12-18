@@ -41,6 +41,12 @@ export interface EvidenceLog extends EvidencePlace {
   readonly decoded: { readonly evidenceUri: string; readonly submitter: Address } | null;
 }
 
+/** The Evidence logs of an evidence group from a block up to `readTo`, the head the read saw. */
+export interface EvidenceScan {
+  readonly logs: readonly EvidenceLog[];
+  readonly readTo: bigint;
+}
+
 export interface EvidenceItem {
   readonly title: string;
   /** Plain text, never markdown. */

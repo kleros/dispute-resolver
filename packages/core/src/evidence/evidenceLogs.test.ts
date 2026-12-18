@@ -2,7 +2,7 @@ import { createPublicClient, custom, numberToHex, pad, ResponseBodyTooLargeError
 import { describe, expect, it } from "vitest";
 import { isTooManyResultsError } from "../rpc/rangeLimit";
 import type { Address, ReadClient } from "../types";
-import { scanEvidenceLogs } from "./events";
+import { readEvidenceLogs, scanEvidenceLogs } from "./events";
 import { loadEvidence } from "./index";
 import { evidenceLog, fakeFetcher, type RpcLog } from "../test/evidence/testHelpers";
 import { blockRun, matchesFilter, rangeRefusal, resultCountRefusal, type LogsRequest } from "../test/rpc/testHelpers";
@@ -21,10 +21,10 @@ const MAX_RESULTS = 6;
 type Answer = (request: LogsRequest) => readonly RpcLog[] | Error;
 
 /** A node answering the head, block timestamps and `eth_getLogs` as `answer` says, recording each `eth_getLogs` filter. */
-function evidenceNode(answer: Answer): { readonly client: ReadClient; readonly requests: LogsRequest[] } {
+function evidenceNode(answer: Answer, head: bigint | Error = HEAD): { readonly client: ReadClient; readonly requests: LogsRequest[] } {
   const requests: LogsRequest[] = [];
   const request = ({ method, params }: { method: string; params?: unknown }): Promise<unknown> => {
-    if (method === "eth_blockNumber") return Promise.resolve(numberToHex(HEAD));
+    if (method === "eth_blockNumber") return head instanceof Error ? Promise.reject(head) : Promise.resolve(numberToHex(head));
     if (method === "eth_getBlockByNumber") {
       const [number] = params as [Hex];
       return Promise.resolve({ number, timestamp: numberToHex(BigInt(number) * 5n), hash: pad(number, { size: 32 }) });
@@ -118,5 +118,41 @@ describe("the evidence read over a crowded block window", () => {
       [FROM_BLOCK, HEAD],
       ...[0n, 1n, 2n, 3n, 4n].map((window) => [FROM_BLOCK + window * 10_000n, FROM_BLOCK + window * 10_000n + 9_999n]),
     ]);
+  });
+});
+
+describe("the evidence read that reports the head it read to", () => {
+  const matching: Answer = (request) => CROWDED.filter((log) => matchesFilter(log, request));
+
+  it("reads the evidence list's filter from the given block to the head in one eth_getLogs, and says it read to the head", async () => {
+    const list = evidenceNode(matching);
+    await scanEvidenceLogs(context(list.client));
+    const node = evidenceNode(matching);
+
+    const outcome = await readEvidenceLogs(context(node.client));
+
+    if (!outcome.ok) throw new Error(outcome.error.message);
+    expect(outcome.value.readTo).toBe(HEAD);
+    expect(outcome.value.logs.map((log) => [log.blockNumber, log.logIndex])).toEqual(chainPositions(CROWDED));
+    expect(node.requests).toEqual(list.requests);
+    expect(node.requests.map((request) => [request.fromBlock, request.toBlock])).toEqual([[FROM_BLOCK, HEAD]]);
+  });
+
+  it("a start above the head finds no logs and sends no eth_getLogs", async () => {
+    const node = evidenceNode(matching);
+
+    const outcome = await readEvidenceLogs({ ...context(node.client), fromBlock: HEAD + 1n });
+
+    expect(outcome).toEqual({ ok: true, value: { logs: [], readTo: HEAD } });
+    expect(node.requests).toEqual([]);
+  });
+
+  it.each([
+    ["the head read", evidenceNode(matching, new Error("socket hang up"))],
+    ["the log read", evidenceNode(() => new Error("socket hang up"))],
+  ])("a failed %s gives a failed outcome instead of rejecting", async (_read, node) => {
+    const outcome = await readEvidenceLogs(context(node.client));
+
+    expect(outcome).toMatchObject({ ok: false, error: { code: "rpc-error" } });
   });
 });

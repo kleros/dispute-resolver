@@ -25,6 +25,7 @@ import type {
   Outcome,
   RealityQuestionCache,
   Registry,
+  RoundFunding,
   ScriptRunner,
   SimulationResult,
   Unavailable,
@@ -110,8 +111,18 @@ export interface AppealHold {
 
 export type FoundLookup = Extract<DisputeLookup, { status: "found" }>;
 
-/** `useCase`'s dispute also carries the record its details were read with (`null` while they are not read). */
-export type CaseData = { readonly status: "no-id"; readonly chainId: number } | (CaseDispute & { readonly detailsRecord: ArbitratorDispute | null });
+/** The round funding the crowdfunding cards show, and a read of it at the call that never touches the page's query. */
+export interface ShownFunding {
+  readonly shown: RoundFunding;
+  readonly read: () => Promise<Outcome<RoundFunding>>;
+}
+
+/**
+ * `useCase`'s dispute also carries the record its details were read with (`null` while they are not read), and the round
+ * funding of crowdfunding cards (`null` without them, and for round 0 without the Dispute event).
+ */
+export type CaseData =
+  { readonly status: "no-id"; readonly chainId: number } | (CaseDispute & { readonly detailsRecord: ArbitratorDispute | null; readonly roundFunding: ShownFunding | null });
 
 export interface CaseSectionProps {
   readonly dispute: CaseDispute;

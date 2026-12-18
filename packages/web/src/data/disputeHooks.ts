@@ -5,6 +5,7 @@ import {
   loadEvidence,
   lookupDispute,
   readDisputeDetails,
+  readEvidenceLogs,
   readExecutedRuling,
   type Address,
   type ArbitratedBinding,
@@ -12,7 +13,9 @@ import {
   type DisputeEventResult,
   type DisputeLookup,
   type DisputeReads,
+  type EvidenceContext,
   type EvidenceList,
+  type EvidenceScan,
   type ExecutedRuling,
   type FamilyDetection,
   type MetaEvidenceResult,
@@ -44,6 +47,20 @@ export function useDisputeLookup(chainId: number, disputeId: bigint | null): Sec
 export function useLookupNow(): (chainId: number, disputeId: bigint) => Promise<DisputeLookup> {
   const deps = useCoreDeps();
   return useCallback((chainId: number, disputeId: bigint) => lookupDispute({ chainId, client: deps.getReadClient(chainId) }, disputeId), [deps]);
+}
+
+type EvidenceLogsRequest = Pick<EvidenceContext, "arbitrable" | "arbitrator" | "evidenceGroupId" | "fromBlock">;
+
+/** Reads the evidence group's logs at the call, outside the page's evidence query and its cache. Never rejects. */
+export function useEvidenceLogsNow(): (chainId: number, request: EvidenceLogsRequest) => Promise<Outcome<EvidenceScan>> {
+  const deps = useCoreDeps();
+  return useCallback(
+    (chainId: number, request: EvidenceLogsRequest) => {
+      const client = deps.getReadClient(chainId);
+      return client === undefined ? Promise.resolve<Outcome<EvidenceScan>>({ ok: false, error: noRpcError(chainId) }) : readEvidenceLogs({ ...request, client });
+    },
+    [deps],
+  );
 }
 
 export function useFamily(chainId: number, arbitrable: Address | undefined): SectionData<FamilyDetection> {
