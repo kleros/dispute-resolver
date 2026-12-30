@@ -9,5 +9,5 @@
     // The Vite configuration and its plugins import each other with extensions, as Vite's native config loader needs.
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "e2e", "vite-plugins", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
+  "include": ["src", "e2e", "netlify", "vite-plugins", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
 }

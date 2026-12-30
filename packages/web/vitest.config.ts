@@ -9,7 +9,7 @@ export default mergeConfig(
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
-      include: ["src/**/*.test.{ts,tsx}", "vite-plugins/**/*.test.ts"],
+      include: ["src/**/*.test.{ts,tsx}", "netlify/**/*.test.ts", "vite-plugins/**/*.test.ts"],
       // Whole-page user-event tests run about three times slower on the GitHub runner, past the default 5 s.
       testTimeout: 30_000,
       server: {
