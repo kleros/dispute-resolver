@@ -73,6 +73,7 @@ Vite reads the `.env` file at the repository root and the process environment (t
 | `REACT_APP_OPTIMISM_SEPOLIA`          | Read RPC of Optimism Sepolia (11155420).                                                                                                                                                                                                              |
 | `REACT_APP_BASE`                      | Read RPC of Base (8453).                                                                                                                                                                                                                              |
 | `REACT_APP_BASE_SEPOLIA`              | Read RPC of Base Sepolia (84532).                                                                                                                                                                                                                     |
+| `REACT_APP_FRAME_RPC_ORIGIN`          | Origin that dynamic scripts and evidence displays use for the site's own RPC function (see Deploy on Netlify). Unset, they use the read RPC's own URL.                                                                                                |
 
 zkSync Era (324) and zkSync Era Sepolia (300) have no read RPC variable; they use their public endpoints. Reads always go through the chain's read RPC; the wallet only signs. The chain table that declares these names is `packages/core/src/chains/table.ts`.
 
@@ -86,7 +87,7 @@ zkSync Era (324) and zkSync Era Sepolia (300) have no read RPC variable; they us
 - Publish directory: `packages/web/dist`.
 - Headers: `packages/web/public/_headers`, copied to `dist/_headers` by the build, which fills in the app's report-only Content-Security-Policy from the configured endpoints. It holds the app's policies and the separate policy of the script runner page (`/__runner/`).
 - Every path is rewritten to `/index.html` for the client-side router.
-- Edge function: `packages/web/netlify/edge-functions/rpc.ts` serves `/rpc/<chainId>` for Ethereum Mainnet (1), Unichain (130) and Unichain Sepolia (1301), which keeps the Alchemy key out of the public bundle. Set the key as `ALCHEMY_API_KEY`, without a domain allowlist because the function's requests have no origin, and set those chains' variables to the full URL, such as `https://resolve.kleros.io/rpc/1`.
+- Edge function: `packages/web/netlify/edge-functions/rpc.ts` serves `/rpc/<chainId>` for Ethereum Mainnet (1), Unichain (130) and Unichain Sepolia (1301), which keeps the Alchemy key out of the public bundle. Set the key as `ALCHEMY_API_KEY`, without a domain allowlist because the function's requests have no origin, and set those chains' variables to the full URL, such as `https://resolve.kleros.io/rpc/1`. Set `REACT_APP_FRAME_RPC_ORIGIN` to the site's direct Netlify address, `https://dispute-resolver.netlify.app`: Netlify blocks a visitor per host, so a display that floods the function cannot stop the app's own reads.
 
 Set the environment variables above in the Netlify site settings.
 

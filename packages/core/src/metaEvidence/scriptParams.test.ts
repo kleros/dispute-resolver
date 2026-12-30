@@ -118,4 +118,12 @@ describe("loadMetaEvidence script parameters", () => {
       arbitrableJsonRpcUrl: MAINNET_RPC,
     });
   });
+
+  it("the runner receives the frame origin's address of the site's own RPC function", async () => {
+    const env: Env = { ...ENV, REACT_APP_WEB3_PROVIDER_URL: "https://app.example/rpc/1", REACT_APP_FRAME_RPC_ORIGIN: "https://frames.example" };
+    const { fetcher } = fakeFetcher({ ...servedMetaEvidence(scriptJson({})), [DEFAULT_SCRIPT_URL]: "function getMetaEvidence() {}" });
+    const { runner, requests } = fakeRunner(scriptOk({}));
+    await loadMetaEvidence(context({ fetcher, runner, env }));
+    expect(requests[0]?.params).toMatchObject({ arbitratorJsonRpcUrl: "https://frames.example/rpc/1", arbitrableJsonRpcUrl: "https://frames.example/rpc/1" });
+  });
 });

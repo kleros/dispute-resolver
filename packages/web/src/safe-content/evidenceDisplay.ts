@@ -1,4 +1,4 @@
-import { REGISTRY, displayChainId, isDisplayAllowlisted, readRpcUrl, resolveDisplayUrl } from "@dispute-resolver/core";
+import { REGISTRY, displayChainId, frameRpcUrl, isDisplayAllowlisted, resolveDisplayUrl } from "@dispute-resolver/core";
 import type { DisplayParams, EvidenceDisplayInput, EvidenceDisplayModel, SandboxToken } from "./types";
 
 const RELAXED_SANDBOX: readonly SandboxToken[] = ["allow-scripts", "allow-same-origin", "allow-popups", "allow-popups-to-escape-sandbox"];
@@ -26,12 +26,12 @@ export function buildEvidenceDisplay(input: EvidenceDisplayInput): EvidenceDispl
     disputeID: input.disputeId.toString(),
     chainID: arbitratorChainId,
     arbitratorContractAddress: input.arbitrator,
-    arbitratorJsonRpcUrl: readRpcUrl(displayArbitratorChainId, env),
+    arbitratorJsonRpcUrl: frameRpcUrl(displayArbitratorChainId, env),
     arbitratorChainID: displayArbitratorChainId,
     arbitrableContractAddress: input.arbitrable,
     arbitrableChainID: displayArbitrableChainId,
-    arbitrableJsonRpcUrl: readRpcUrl(displayArbitrableChainId, env),
-    jsonRpcUrl: readRpcUrl(arbitratorChainId, env),
+    arbitrableJsonRpcUrl: frameRpcUrl(displayArbitrableChainId, env),
+    jsonRpcUrl: frameRpcUrl(arbitratorChainId, env),
   };
   const version = metaEvidence.displayParamsVersion;
   const encoding = version === null || version === "0" ? "json" : "search-params";

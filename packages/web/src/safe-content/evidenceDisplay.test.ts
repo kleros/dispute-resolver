@@ -68,6 +68,12 @@ describe("buildEvidenceDisplay parameters", () => {
     expect(buildEvidenceDisplay(input())?.params).toEqual(JSON_PARAMS);
   });
 
+  it("hands the display the frame origin's address of the site's own RPC function", () => {
+    const env: Env = { REACT_APP_WEB3_PROVIDER_URL: "https://resolve.kleros.io/rpc/1", REACT_APP_FRAME_RPC_ORIGIN: "https://frames.example" };
+    const url = "https://frames.example/rpc/1";
+    expect(buildEvidenceDisplay(input({ env }))?.params).toEqual({ ...JSON_PARAMS, arbitratorJsonRpcUrl: url, arbitrableJsonRpcUrl: url, jsonRpcUrl: url });
+  });
+
   it("writes null for a chain with no RPC configured", () => {
     const model = buildEvidenceDisplay(input({ env: {} }));
     expect(model?.params.arbitratorJsonRpcUrl).toBeNull();

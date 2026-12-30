@@ -27,3 +27,15 @@ export function readRpcUrl(chainId: number, env: Env): string | null {
   const resolution = resolveReadRpcUrl(chain, env);
   return resolution.status === "configured" ? resolution.url : null;
 }
+
+/**
+ * The read RPC URL handed to a dynamic script or an evidence display. A URL of the site's own function (`/rpc/<chain>`)
+ * moves to `REACT_APP_FRAME_RPC_ORIGIN`: Netlify blocks a visitor per host, so a display that sends thousands of requests
+ * then stops only the frames and leaves the app's own reads working.
+ */
+export function frameRpcUrl(chainId: number, env: Env): string | null {
+  const url = readRpcUrl(chainId, env);
+  const origin = readEnv(env, "REACT_APP_FRAME_RPC_ORIGIN");
+  const path = `/rpc/${String(chainId)}`;
+  return origin !== undefined && url?.endsWith(path) === true ? `${origin}${path}` : url;
+}

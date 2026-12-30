@@ -1,6 +1,6 @@
 /** `web` imports core only from here: ABIs, selector scans and other internals stay unexported. */
 export type * from "./types";
-export { CHAINS, DEFAULT_CHAIN_ID, chainCapabilities, explorerAddressUrl, explorerTxUrl, getChain, parseChainId, readRpcUrl, resolveReadRpcUrl } from "./chains";
+export { CHAINS, DEFAULT_CHAIN_ID, chainCapabilities, explorerAddressUrl, explorerTxUrl, frameRpcUrl, getChain, parseChainId, resolveReadRpcUrl } from "./chains";
 export {
   attachmentKind,
   isSafeNavigationUrl,

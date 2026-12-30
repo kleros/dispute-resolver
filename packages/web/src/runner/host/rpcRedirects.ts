@@ -1,4 +1,4 @@
-import { readRpcUrl, type Env } from "@dispute-resolver/core";
+import { frameRpcUrl, type Env } from "@dispute-resolver/core";
 import type { RpcRedirectRule } from "../types";
 import { isHttpsUrl } from "./httpsUrl";
 
@@ -23,13 +23,13 @@ const PUBLIC_RPCS: readonly Omit<RpcRedirectRule, "target">[] = [
 ];
 
 /**
- * Any `https://<network>.infura.io/v3/<key>` or `https://rpc.gnosischain.com` URL goes to that chain's read RPC, so a
- * pinned script that hardcodes either reads what the app reads, even with a dead Infura key. A chain whose read RPC is
- * unconfigured, or not https (which the https runner could not reach), gets no rule. Other hosts are never rewritten.
+ * Any `https://<network>.infura.io/v3/<key>` or `https://rpc.gnosischain.com` URL goes to that chain's `frameRpcUrl`, so
+ * a pinned script that hardcodes either still works, even with a dead Infura key. A chain whose read RPC is unconfigured,
+ * or not https (which the https runner could not reach), gets no rule. Other hosts are never rewritten.
  */
 export function buildRpcRedirects(env: Env): readonly RpcRedirectRule[] {
   return PUBLIC_RPCS.flatMap((rule): RpcRedirectRule[] => {
-    const target = readRpcUrl(rule.chainId, env);
+    const target = frameRpcUrl(rule.chainId, env);
     if (target === null || !isHttpsUrl(target)) return [];
     return [{ ...rule, target }];
   });

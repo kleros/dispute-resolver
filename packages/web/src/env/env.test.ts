@@ -5,7 +5,7 @@ import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readEnv } from "./env";
 
-const CONFIG_NAMES = ["REACT_APP_WALLETCONNECT_PROJECT_ID", "REACT_APP_ATLAS_URI", "REACT_APP_IPFS_GATEWAY", "REACT_APP_METAEVIDENCE_URL"];
+const CONFIG_NAMES = ["REACT_APP_FRAME_RPC_ORIGIN", "REACT_APP_WALLETCONNECT_PROJECT_ID", "REACT_APP_ATLAS_URI", "REACT_APP_IPFS_GATEWAY", "REACT_APP_METAEVIDENCE_URL"];
 
 function readNames(): string[] {
   const chainNames = Object.values(CHAINS).map((chain) => chain.readRpcEnv);
