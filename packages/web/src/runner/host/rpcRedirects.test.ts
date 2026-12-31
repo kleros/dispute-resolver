@@ -44,6 +44,11 @@ describe("buildRpcRedirects", () => {
     expect(rules.find((rule) => rule.chainId === 324)?.target).toBe("https://mainnet.era.zksync.io");
   });
 
+  it("sends a script's hardcoded RPC to the frame origin's address of the site's own RPC function", () => {
+    const rules = buildRpcRedirects({ REACT_APP_WEB3_PROVIDER_URL: "https://app.example/rpc/1", REACT_APP_FRAME_RPC_ORIGIN: "https://frames.example" });
+    expect(rules.find((rule) => rule.chainId === 1)?.target).toBe("https://frames.example/rpc/1");
+  });
+
   it("emits no rule whose target is not https, which the https runner could not reach", () => {
     const rules = buildRpcRedirects({ REACT_APP_WEB3_PROVIDER_URL: "http://localhost:8545", REACT_APP_WEB3_XDAI_PROVIDER_URL: "http://localhost:8546" });
     expect(rules.map((rule) => rule.chainId).sort((a, b) => a - b)).toEqual([300, 324]);

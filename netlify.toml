@@ -1,6 +1,7 @@
 [build]
   command = "yarn build"
   publish = "packages/web/dist"
+  edge_functions = "packages/web/netlify/edge-functions"
 
 [build.environment]
   NODE_VERSION = "22"

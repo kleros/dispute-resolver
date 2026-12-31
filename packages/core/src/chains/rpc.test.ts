@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAINS, readRpcUrl, resolveReadRpcUrl } from "./index";
+import { CHAINS, frameRpcUrl, readRpcUrl, resolveReadRpcUrl } from "./index";
 import { ascending, chainOf } from "../test/chains/testHelpers";
 import type { ChainConfig } from "./types";
 
@@ -70,5 +70,30 @@ describe("readRpcUrl", () => {
 
   it("is null for a chain the app does not support", () => {
     expect(readRpcUrl(10, { REACT_APP_WEB3_PROVIDER_URL: "https://rpc.example/mainnet" })).toBeNull();
+  });
+});
+
+describe("frameRpcUrl", () => {
+  const env = {
+    REACT_APP_WEB3_PROVIDER_URL: "https://app.example/rpc/1",
+    REACT_APP_WEB3_XDAI_PROVIDER_URL: "https://gnosis.example/key",
+    REACT_APP_FRAME_RPC_ORIGIN: "https://frames.example",
+  };
+
+  it("moves a URL of the site's own RPC function to the frame origin, and leaves the app's own read URL alone", () => {
+    expect(frameRpcUrl(1, env)).toBe("https://frames.example/rpc/1");
+    expect(readRpcUrl(1, env)).toBe("https://app.example/rpc/1");
+  });
+
+  it("keeps a provider's URL, which the function does not serve", () => {
+    expect(frameRpcUrl(100, env)).toBe("https://gnosis.example/key");
+  });
+
+  it("is the read URL when no frame origin is set", () => {
+    expect(frameRpcUrl(1, { REACT_APP_WEB3_PROVIDER_URL: "https://app.example/rpc/1", REACT_APP_FRAME_RPC_ORIGIN: " " })).toBe("https://app.example/rpc/1");
+  });
+
+  it("is null for an unconfigured chain", () => {
+    expect(frameRpcUrl(130, env)).toBeNull();
   });
 });
