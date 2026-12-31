@@ -74,7 +74,7 @@ function DateAnswerField({ onChange, error, fundingOpen }: Omit<AnswerFieldProps
   const [placeholder] = useState(() => today("UTC"));
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
-  // The hold covers a complete date only, because the library's Datepicker reports no partly typed date.
+  // The hold covers a complete date only, because the library's Datepicker reports `null` for a partly typed one.
   useHoldWhile(fundingOpen && value !== null);
   useHoldWhile(open);
   const message = !focused && !open && value !== null && fundableDate(value) === null ? DATE_FROM_1970 : error;

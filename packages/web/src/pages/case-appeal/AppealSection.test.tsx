@@ -1820,6 +1820,25 @@ describe("AppealSection: funding", () => {
         expect(await sentCallsAfter()).toMatchObject([{ args: [7n, JANUARY_2_2026 + 1n] }]);
       });
 
+      it("erasing the day of a complete date disables Fund until the date is complete again, and Fund pays for the new date", async () => {
+        const user = userEvent.setup();
+        writes.fake = fakeWriteController(TEST_SENT);
+        await renderSection(caseDispute(crowdfunding({ rulingOptions: { type: "datetime" } })));
+        await typeDateAnswer(user, "01052026");
+        expect(fundButton(freeInputCard())).toBeEnabled();
+
+        const [day] = within(freeInputCard()).getAllByRole("spinbutton", { name: /day/i });
+        if (day === undefined) throw new Error("The date field has no day segment.");
+        await user.click(day);
+        await user.keyboard("{Backspace}");
+        expect(fundButton(freeInputCard())).toBeDisabled();
+
+        await user.keyboard("02");
+        expect(fundButton(freeInputCard())).toBeEnabled();
+        await user.click(fundButton(freeInputCard()));
+        expect(await sentCallsAfter()).toMatchObject([{ args: [7n, JANUARY_2_2026 + 1n] }]);
+      });
+
       it("a two-digit year left in the field is explained once focus leaves the field and its calendar button, Fund stays disabled, and fixing the year clears the message", async () => {
         const user = userEvent.setup();
         writes.fake = fakeWriteController(TEST_SENT);

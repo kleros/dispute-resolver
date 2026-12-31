@@ -14,7 +14,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    // Just above the one chunk that cannot be split: @kleros/ui-components-library 3.10.0 ships its document viewer as a
+    // Just above the one chunk that cannot be split: @kleros/ui-components-library ships its document viewer as a
     // single prebuilt module, emitted as its own chunk of about 515 kB minified. Only two of the library's own chunks
     // reference it, and it references them back; no chunk of the app's own code does. Every other chunk stays under
     // Vite's default of 500 kB.

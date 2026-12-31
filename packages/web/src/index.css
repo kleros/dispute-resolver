@@ -90,7 +90,7 @@
    * These redefine the library's own variables, which its components read through `entering:animate-scale-in`,
    * `exiting:animate-scale-out`, `animate-fade-in` and `animate-fade-out`; the app's menus use the same two.
    * - A popover grows from its trigger on the `scale` property with opacity, instead of the library's unroll from
-   *   scaleY(0). The library's close never runs: 3.10.0 still names a `slideOut` keyframe that does not exist. The out
+   *   scaleY(0). The library's close never runs: it names a `slideOut` keyframe that does not exist. The out
    *   keyframe states both ends because the exiting popover carries a static `scale-y-0`, and only a running animation on
    *   `scale` holds it visible until react-aria unmounts it.
    * - The tooltip and the number-field arrow column fade over 150 ms instead of the library's 300 ms.
@@ -255,8 +255,8 @@
  * wins inside the utilities layer without adding an unlayered rule.
  * - The select trigger's chevron draws --dr-control-border (3.45:1 light, 4.92:1 dark) instead of Stroke; the
  *   trigger's period dot is a div with an inline background and is not matched.
- * - The select popover is as wide as its trigger (react-aria's --trigger-width; the library fixes it at 14.875rem),
- *   bounded by the viewport because it is portaled.
+ * - The select popover is as wide as its trigger. The library keeps it at 15rem or more, which passes the edge of a
+ *   narrow screen when the browser's text is enlarged.
  * - Field descriptions and error messages, and the dropzone's line, start-align like the rest of the form; the
  *   dropzone's line is the small step.
  */
@@ -265,13 +265,8 @@
     fill: var(--dr-control-border);
   }
 
-  [data-trigger="Select"] > div {
-    width: var(--trigger-width, 14.875rem);
-    max-width: calc(100vw - 2rem);
-  }
-
-  [data-trigger="Select"] [role="listbox"] {
-    width: 100%;
+  div[data-trigger="Select"] {
+    width: var(--trigger-width);
   }
 
   span[slot="description"] {
