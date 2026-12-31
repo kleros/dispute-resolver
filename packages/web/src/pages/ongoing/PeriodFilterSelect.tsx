@@ -14,10 +14,7 @@ export function PeriodFilterSelect({ value, onChange }: PeriodFilterSelectProps)
       <DropdownSelect
         label="Period"
         items={ITEMS}
-        // The library bundles its own react-aria Select, which reads only `selectedKey`; the hoisted react-aria types
-        // deprecate it for `value`, which that bundled copy ignores (the selection would show "Select").
-        // eslint-disable-next-line sonarjs/deprecation, @typescript-eslint/no-deprecated
-        selectedKey={filterOption(value).id}
+        value={filterOption(value).id}
         callback={(item) => {
           const option = PERIOD_FILTER_OPTIONS.find((candidate) => candidate.id === item.id);
           if (option !== undefined) onChange(option.filter);

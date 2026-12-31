@@ -17,13 +17,10 @@ export function EvidenceOrderSelect({ value, onChange }: EvidenceOrderSelectProp
       <DropdownSelect
         aria-label="Order"
         items={ITEMS}
-        // The library bundles its own react-aria Select, which reads only `selectedKey`; the hoisted react-aria types
-        // deprecate it for `value`, which that bundled copy ignores (the selection would show "Select").
-        // eslint-disable-next-line sonarjs/deprecation, @typescript-eslint/no-deprecated
-        selectedKey={value}
+        value={value}
         callback={(item) => {
           const order = ITEMS.find((candidate) => candidate.id === item.id)?.id;
-          if (order !== undefined && order !== value) onChange(order);
+          if (order !== undefined) onChange(order);
         }}
       />
     </div>

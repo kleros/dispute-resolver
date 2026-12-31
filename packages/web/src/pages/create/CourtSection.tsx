@@ -47,9 +47,7 @@ function CourtSelect({
       <DropdownSelect
         label="Court"
         items={items}
-        // The library bundles a react-aria Select that only knows `selectedKey`; the newer `value` it is typed against is ignored.
-        // eslint-disable-next-line @typescript-eslint/no-deprecated, sonarjs/deprecation
-        selectedKey={items.some((item) => item.id === courtId) ? courtId : null}
+        value={items.some((item) => item.id === courtId) ? courtId : null}
         placeholder={courts.status === "loading" ? "Loading..." : "Please select a court"}
         isDisabled={courts.status === "loading"}
         isInvalid={error !== undefined}

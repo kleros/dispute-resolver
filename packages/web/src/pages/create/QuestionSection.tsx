@@ -127,9 +127,7 @@ export function QuestionSection({ form, errors, onChange }: SectionProps) {
           <DropdownSelect
             label="Question Type"
             items={QUESTION_TYPE_ITEMS}
-            // The library bundles a react-aria Select that only knows `selectedKey`; the newer `value` it is typed against is ignored.
-            // eslint-disable-next-line @typescript-eslint/no-deprecated, sonarjs/deprecation
-            selectedKey={form.questionType}
+            value={form.questionType}
             className={FULL_WIDTH_SELECT}
             callback={(item) => {
               const type = QUESTION_TYPES.find((entry) => entry.type === item.id)?.type;

@@ -12,7 +12,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // Test files that run in Node have no window.
 if (typeof window !== "undefined") {
   const elementStyle = window.getComputedStyle.bind(window);
-  window.getComputedStyle = (element: Element) => elementStyle(element);
+  // react-aria builds its lists inside a <template>, whose document has no root element, and jsdom's getComputedStyle
+  // throws there. The DOM types say every document has one, hence the cast.
+  window.getComputedStyle = (element: Element) => elementStyle((element.ownerDocument.documentElement as Element | null) === null ? document.createElement("div") : element);
 
   // jsdom has no IntersectionObserver. This one never reports, as for an element far off the screen.
   window.IntersectionObserver = class {
